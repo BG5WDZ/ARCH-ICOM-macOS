@@ -47,7 +47,9 @@
 
 - `desktop/src/main/resources/assets/world.bin`：由 Natural Earth（公共领域）生成的世界陆地/国界轮廓数据。
 - 业余卫星默认 TLE：上游内置示例，可在应用内通过 CelesTrak（美国第 18 太空防御中队公开数据的镜像分发）更新；
-  无内置频率的卫星通过 SatNOGS DB 在线查询（CC BY-SA 4.0）并本地缓存 7 天；AO-123 频率依据 IARU 频率协调资料核对。
+  `desktop/src/main/resources/assets/satellite_frequencies.json` 是 2026-12-17 从 SatNOGS DB 获取并筛选的可用双向转发器频率快照
+  （CC BY-SA 4.0，署名 Libre Space Foundation / SatNOGS）；运行时仍可按 NORAD 编号在线查询 SatNOGS DB 并本地缓存 7 天。
+  AO-123 频率依据 IARU 频率协调资料核对。
 - `desktop/src/main/java/android/graphics/`：本移植新增的最小 AWT 图形兼容层，仅用于承载上游 SSTV 编解码器的
   `Bitmap`/`Canvas`/`Paint` 等 API；不是 Android 运行时，也不包含 Android 专有代码。
 

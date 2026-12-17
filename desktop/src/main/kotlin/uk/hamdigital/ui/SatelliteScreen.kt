@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,7 +29,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uk.hamdigital.MainViewModel
+import uk.hamdigital.Screen
 import uk.hamdigital.audio.VoiceTx
+import uk.hamdigital.audio.Transmitter
 import uk.hamdigital.core.HamlibRotator
 import uk.hamdigital.core.Locator
 import uk.hamdigital.core.PrefsStore
@@ -113,11 +116,13 @@ fun SatelliteScreen(vm: MainViewModel) {
     val supportsUv = model.satelliteCapable
     val fullDuplex = model.satelliteFullDuplex
     var catalog by remember { mutableStateOf(SatelliteCatalog.load()) }
+    val selectableCatalog = remember(catalog) { catalog.filter { it.hasFrequencies } }
     var selectedId by rememberSaveable { mutableStateOf(catalog.first().catalogNumber) }
-    val selected = catalog.firstOrNull { it.catalogNumber == selectedId } ?: catalog.first()
+    val selected = selectableCatalog.firstOrNull { it.catalogNumber == selectedId } ?: selectableCatalog.firstOrNull() ?: catalog.first()
     val hasFrequency = selected.hasFrequencies
     var picker by remember { mutableStateOf(false) }
     var pickerQuery by remember { mutableStateOf("") }
+    val pickerListState = rememberLazyListState()
     var sortMode by remember { mutableStateOf(SatelliteSort.DEFAULT) }
     var passInfo by remember { mutableStateOf<Map<String, SatPassWindow?>>(emptyMap()) }
     var passInfoLoading by remember { mutableStateOf(false) }
@@ -130,7 +135,9 @@ fun SatelliteScreen(vm: MainViewModel) {
     var note by remember { mutableStateOf("") }
     var frequencyLookupRunning by remember { mutableStateOf(false) }
     var frequencyLookupNote by remember { mutableStateOf("") }
-    var tracking by rememberSaveable { mutableStateOf(false) }
+    // Doppler tracking is deliberately page-local: leaving for Control stops automatic retuning,
+    // and coming back must not silently restore tracking and move the radio again.
+    var tracking by remember { mutableStateOf(false) }
     var live by remember { mutableStateOf<SatLive?>(null) }
     val txActive by VoiceTx.active.collectAsState()
     val txActiveNow by rememberUpdatedState(txActive)
@@ -196,8 +203,8 @@ fun SatelliteScreen(vm: MainViewModel) {
         }
     }
 
-    val catalogOrbitVersion = remember(catalog) {
-        catalog.joinToString("|") { "${it.catalogNumber}:${it.line1}:${it.line2}" }.hashCode()
+    val catalogOrbitVersion = remember(selectableCatalog) {
+        selectableCatalog.joinToString("|") { "${it.catalogNumber}:${it.line1}:${it.line2}" }.hashCode()
     }
     val passComputeKey = "${settings.locator}|$tleUpdated|$catalogOrbitVersion"
 
@@ -225,7 +232,7 @@ fun SatelliteScreen(vm: MainViewModel) {
         if (passComputedFor != passComputeKey) passInfo = emptyMap()
         passInfoLoading = true
         passInfoError = ""
-        val snapshot = catalog
+        val snapshot = selectableCatalog
         val computed = withContext(Dispatchers.Default) { computePassWindows(snapshot, location.first, location.second, now) }
         passInfo = computed
         passComputedFor = passComputeKey
@@ -321,14 +328,26 @@ fun SatelliteScreen(vm: MainViewModel) {
         scope.launch {
             runCatching { SatelliteCatalog.refresh() }.onSuccess { count ->
                 catalog = SatelliteCatalog.load(); tleUpdated = SatelliteCatalog.lastUpdated()
-                if (catalog.none { s -> s.catalogNumber == selectedId }) selectedId = catalog.first().catalogNumber
+                if (catalog.none { s -> s.catalogNumber == selectedId && s.hasFrequencies }) {
+                    selectedId = catalog.firstOrNull { it.hasFrequencies }?.catalogNumber ?: catalog.first().catalogNumber
+                }
                 note = "星历更新成功：共 $count 颗卫星"
             }.onFailure { error = "星历更新失败：${it.message ?: "网络不可用"}" }
             refreshing = false
         }
     }
 
-    ModeFrame("业余卫星", { vm.back() }, actions = { ArchNavAction(if (refreshing) "更新中…" else "更新星历", ::updateTle) }) {
+    fun openControlSpectrum() {
+        tracking = false
+        runCatching { VoiceTx.stop() }
+        runCatching { Transmitter.halt() }
+        vm.show(Screen.Control)
+    }
+
+    ModeFrame("业余卫星", { vm.back() }, actions = {
+        ArchNavAction("控制台看频谱", ::openControlSpectrum)
+        ArchNavAction(if (refreshing) "更新中…" else "更新星历", ::updateTle)
+    }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             ArchCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -447,6 +466,7 @@ fun SatelliteScreen(vm: MainViewModel) {
                     }
                 }
                 InlinePttButton(vm, height = 54.dp)
+                uk.hamdigital.ui.Text("切到控制台会停止自动多普勒跟踪，但保留当前电台频率，可直接在控制台查看该频率的频谱。返回本页不会自动恢复跟踪。", color = Pal.Muted, fontSize = 10.sp, lineHeight = 14.sp)
                 uk.hamdigital.ui.Text("PTT 已接入卫星预置保护：单工机型先切上行再发射；双工机型使用 MAIN 下行、SUB 上行。软件不会自动发射，必须按住 PTT。", color = Pal.Muted, fontSize = 10.sp, lineHeight = 14.sp)
             }
             if (error.isNotBlank()) uk.hamdigital.ui.Text(error, color = Pal.Red, fontSize = 11.sp, maxLines = 3)
@@ -463,18 +483,27 @@ fun SatelliteScreen(vm: MainViewModel) {
     }
     if (picker) {
         val ordered = if (sortMode == SatelliteSort.REMAINING && passInfoError.isBlank()) {
-            orderSatellitesForPicker(catalog, sortMode, passInfo, pickerNow)
-        } else catalog
+            orderSatellitesForPicker(selectableCatalog, sortMode, passInfo, pickerNow)
+        } else selectableCatalog
         val shown = ordered.filter {
             pickerQuery.isBlank() || it.name.contains(pickerQuery.trim(), ignoreCase = true) || it.catalogNumber.contains(pickerQuery.trim(), true)
         }
+        LaunchedEffect(picker, sortMode, passInfo, shown.size) {
+            if (picker && shown.isNotEmpty()) pickerListState.animateScrollToItem(0)
+        }
         AlertDialog(onDismissRequest = { picker = false }, title = { uk.hamdigital.ui.Text("选择业余卫星") }, text = {
             Column(Modifier.widthIn(min = 440.dp, max = 580.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                uk.hamdigital.ui.Text("共 ${catalog.size} 颗 · 有频率资料 ${catalog.count { it.hasFrequencies }} 颗 · 仅星历 ${catalog.count { !it.hasFrequencies }} 颗", color = Pal.Muted, fontSize = 11.sp)
+                uk.hamdigital.ui.Text("共 ${selectableCatalog.size} 颗有收发频率资料的卫星", color = Pal.Muted, fontSize = 11.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     uk.hamdigital.ui.Text("排序", color = Pal.Muted, fontSize = 11.sp)
-                    SmallChip("默认", sortMode == SatelliteSort.DEFAULT) { sortMode = SatelliteSort.DEFAULT }
-                    SmallChip("按剩余时间", sortMode == SatelliteSort.REMAINING) { sortMode = SatelliteSort.REMAINING }
+                    SmallChip("默认", sortMode == SatelliteSort.DEFAULT) {
+                        sortMode = SatelliteSort.DEFAULT
+                        scope.launch { if (shown.isNotEmpty()) pickerListState.animateScrollToItem(0) }
+                    }
+                    SmallChip("按剩余时间", sortMode == SatelliteSort.REMAINING) {
+                        sortMode = SatelliteSort.REMAINING
+                        scope.launch { if (shown.isNotEmpty()) pickerListState.animateScrollToItem(0) }
+                    }
                     if (sortMode == SatelliteSort.REMAINING && passInfoLoading) uk.hamdigital.ui.Text("正在计算过境时间…", color = Pal.Amber, fontSize = 10.sp)
                 }
                 if (sortMode == SatelliteSort.REMAINING) {
@@ -485,9 +514,13 @@ fun SatelliteScreen(vm: MainViewModel) {
                     )
                 }
                 CompactField(pickerQuery, { pickerQuery = it.take(32) }, "搜索卫星名称或 NORAD 编号", Modifier.fillMaxWidth())
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 390.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LazyColumn(state = pickerListState, modifier = Modifier.fillMaxWidth().heightIn(max = 390.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(shown, key = { it.catalogNumber }) { sat ->
-                        val badge = when { !sat.hasFrequencies -> "仅星历" to Pal.Amber; sat.linearTransponder -> "线性" to Pal.Cyan; else -> "FM" to Pal.Green }
+                        val badge = when {
+                            sat.linearTransponder -> "线性" to Pal.Cyan
+                            sat.transponderMode.startsWith("FM") || sat.transponderMode.isBlank() -> "FM" to Pal.Green
+                            else -> sat.transponderMode to Pal.Amber
+                        }
                         val window = passInfo[sat.catalogNumber]
                         val passLabel: Pair<String, Color>? = if (sortMode == SatelliteSort.REMAINING) {
                             when {

@@ -1,0 +1,238 @@
+{
+  "source": "SatNOGS DB (https://db.satnogs.org)",
+  "license": "CC BY-SA 4.0",
+  "retrieved": "2026-12-17",
+  "satellites": {
+    "07530": {
+      "downlink": 29400000,
+      "uplink": 145850000,
+      "linear": true,
+      "mode": "USB",
+      "type": "Transponder"
+    },
+    "20442": {
+      "downlink": 437150000,
+      "uplink": 145840000,
+      "linear": true,
+      "mode": "BPSK",
+      "type": "Transceiver"
+    },
+    "22825": {
+      "downlink": 436795000,
+      "uplink": 145850000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "24278": {
+      "downlink": 435800000,
+      "uplink": 145900000,
+      "linear": true,
+      "mode": "USB",
+      "type": "Transponder"
+    },
+    "25544": {
+      "downlink": 437800000,
+      "uplink": 145990000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "26931": {
+      "downlink": 145825000,
+      "uplink": 145825000,
+      "linear": true,
+      "mode": "AFSK",
+      "type": "Transceiver"
+    },
+    "27607": {
+      "downlink": 436795000,
+      "uplink": 145850000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "35933": {
+      "downlink": 435950000,
+      "uplink": 435950000,
+      "linear": true,
+      "mode": "GMSK",
+      "type": "Transceiver"
+    },
+    "36122": {
+      "downlink": 435675000,
+      "uplink": 145825000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "39444": {
+      "downlink": 145950000,
+      "uplink": 435130000,
+      "linear": true,
+      "mode": "USB",
+      "type": "Transponder"
+    },
+    "40908": {
+      "downlink": 144390000,
+      "uplink": 144390000,
+      "linear": true,
+      "mode": "AFSK",
+      "type": "Transceiver"
+    },
+    "43017": {
+      "downlink": 145960000,
+      "uplink": 435250000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "43678": {
+      "downlink": 145900000,
+      "uplink": 437500000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "43700": {
+      "downlink": 10489540000,
+      "uplink": 2400040000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transponder"
+    },
+    "43803": {
+      "downlink": 145855000,
+      "uplink": 435100000,
+      "linear": true,
+      "mode": "CW",
+      "type": "Transponder"
+    },
+    "44881": {
+      "downlink": 145915000,
+      "uplink": 435270000,
+      "linear": true,
+      "mode": "USB",
+      "type": "Transponder"
+    },
+    "59112": {
+      "downlink": 145825000,
+      "uplink": 145825000,
+      "linear": true,
+      "mode": "AFSK",
+      "type": "Transceiver"
+    },
+    "60237": {
+      "downlink": 436785000,
+      "uplink": 436785000,
+      "linear": true,
+      "mode": "GFSK",
+      "type": "Transceiver"
+    },
+    "61781": {
+      "downlink": 435400000,
+      "uplink": 145850000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "62391": {
+      "downlink": 436925000,
+      "uplink": 436925000,
+      "linear": true,
+      "mode": "GFSK",
+      "type": "Transceiver"
+    },
+    "62394": {
+      "downlink": 436775000,
+      "uplink": 436775000,
+      "linear": true,
+      "mode": "GFSK",
+      "type": "Transceiver"
+    },
+    "63213": {
+      "downlink": 436400000,
+      "uplink": 145970000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "63214": {
+      "downlink": 436400000,
+      "uplink": 145970000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "63215": {
+      "downlink": 436400000,
+      "uplink": 145970000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "63217": {
+      "downlink": 436400000,
+      "uplink": 145970000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "63218": {
+      "downlink": 436400000,
+      "uplink": 145970000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "63219": {
+      "downlink": 436400000,
+      "uplink": 145970000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "63237": {
+      "downlink": 436400000,
+      "uplink": 145970000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "63238": {
+      "downlink": 436400000,
+      "uplink": 145970000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "63239": {
+      "downlink": 436400000,
+      "uplink": 145970000,
+      "linear": false,
+      "mode": "FM",
+      "type": "Transceiver"
+    },
+    "67683": {
+      "downlink": 145825000,
+      "uplink": 145825000,
+      "linear": true,
+      "mode": "FSK",
+      "type": "Transceiver"
+    },
+    "69920": {
+      "downlink": 145925000,
+      "uplink": 145925000,
+      "linear": true,
+      "mode": "GFSK",
+      "type": "Transceiver"
+    },
+    "69935": {
+      "downlink": 436870000,
+      "uplink": 436870000,
+      "linear": true,
+      "mode": "GFSK",
+      "type": "Transceiver"
+    }
+  }
+}
