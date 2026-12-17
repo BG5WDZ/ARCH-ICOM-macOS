@@ -11,6 +11,17 @@ import java.nio.file.Files
 
 class SatelliteCatalogTest {
     @Test
+    fun ao123HasAuthoritativeFmTransponderFrequencies() {
+        val ao123 = SatelliteCatalog.defaults.first { it.catalogNumber == "61781" }
+        assertEquals("ASRTU-1 (AO-123)", ao123.name)
+        assertEquals(435_400_000L, ao123.downlinkHz)
+        assertEquals(145_850_000L, ao123.uplinkHz)
+        assertEquals(670, ao123.uplinkToneTenths)
+        assertFalse(ao123.linearTransponder)
+        assertTrue(ao123.hasFrequencies)
+    }
+
+    @Test
     fun savesTleAndUpdatesKnownSatellites() {
         val dir = Files.createTempDirectory("archicom-satellite-test").toFile()
         try {
@@ -54,6 +65,30 @@ class SatelliteCatalogTest {
             val iss = SatelliteCatalog.load().first { it.catalogNumber == "25544" }
             assertTrue(iss.line1.startsWith("1 25544U"))
             assertTrue(iss.line2.startsWith("2 25544"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /** Opt-in live check for online SatNOGS frequency lookup on a satellite not bundled with frequencies. */
+    @Test
+    fun liveLookupFetchesSatNogsFrequencyForAo73() = runBlocking {
+        assumeTrue(System.getenv("ARCH_ICOM_NETWORK_TEST") == "1")
+        val dir = Files.createTempDirectory("archicom-satnogs-test").toFile()
+        try {
+            AppEnv.init(dir)
+            val raw = """
+                FUNCUBE-1 (AO-73)
+                1 39444U 13066AE  26350.00000000  .00000000  00000+0  00000+0 0  9990
+                2 39444  97.8509 214.0532 0010000  57.7339 302.3333 15.11771468000000
+            """.trimIndent()
+            assertEquals(1, SatelliteCatalog.save(raw))
+            assertTrue(SatelliteCatalog.lookupFrequency("39444", force = true))
+            val ao73 = SatelliteCatalog.load().first { it.catalogNumber == "39444" }
+            assertTrue(ao73.hasFrequencies)
+            assertEquals(145_950_000L, ao73.downlinkHz)
+            assertEquals(435_130_000L, ao73.uplinkHz)
+            assertTrue(ao73.linearTransponder)
         } finally {
             dir.deleteRecursively()
         }

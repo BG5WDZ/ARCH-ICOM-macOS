@@ -67,6 +67,8 @@ fun SatelliteScreen(vm: MainViewModel) {
     var tleUpdated by remember { mutableStateOf(SatelliteCatalog.lastUpdated()) }
     var refreshing by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    var frequencyLookupRunning by remember { mutableStateOf(false) }
+    var frequencyLookupNote by remember { mutableStateOf("") }
     var tracking by rememberSaveable { mutableStateOf(false) }
     var live by remember { mutableStateOf<SatLive?>(null) }
     val txActive by VoiceTx.active.collectAsState()
@@ -105,6 +107,32 @@ fun SatelliteScreen(vm: MainViewModel) {
         !hasFrequency -> "该卫星暂无频率资料"
         predictor == null -> predictorProblem ?: "无法计算轨道"
         else -> null
+    }
+
+    LaunchedEffect(selected.catalogNumber, tleUpdated) {
+        val targetId = selected.catalogNumber
+        frequencyLookupNote = ""
+        if (selected.hasFrequencies) {
+            frequencyLookupRunning = false
+            return@LaunchedEffect
+        }
+        frequencyLookupRunning = true
+        try {
+            val found = SatelliteCatalog.lookupFrequency(targetId)
+            if (selectedId == targetId) {
+                if (found) {
+                    catalog = SatelliteCatalog.load()
+                    val updated = catalog.firstOrNull { it.catalogNumber == targetId }
+                    frequencyLookupNote = if (updated?.hasFrequencies == true) "已从 SatNOGS DB 补充收发频率" else "SatNOGS DB 未找到可用收发频率"
+                } else {
+                    frequencyLookupNote = "SatNOGS DB 未收录可用收发频率"
+                }
+            }
+        } catch (error: Exception) {
+            if (selectedId == targetId) frequencyLookupNote = "频率资料查询失败：${error.message ?: "网络不可用"}"
+        } finally {
+            if (selectedId == targetId) frequencyLookupRunning = false
+        }
     }
 
     fun satelliteMode(): Int = if (selectedNow.linearTransponder) 0x01 else 0x05
@@ -204,12 +232,21 @@ fun SatelliteScreen(vm: MainViewModel) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             uk.hamdigital.ui.Text(selected.name, color = Pal.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            uk.hamdigital.ui.Text(if (hasFrequency) "U/V 业余卫星 · SGP4/SDP4 · 只调谐，不自动发射" else "仅星历 · SGP4/SDP4 · 未收录收发频率", color = if (hasFrequency) Pal.Muted else Pal.Amber, fontSize = 10.sp)
+                            uk.hamdigital.ui.Text(
+                                when {
+                                    hasFrequency -> "U/V 业余卫星 · SGP4/SDP4 · 只调谐，不自动发射"
+                                    frequencyLookupRunning -> "仅星历 · 正在查询 SatNOGS 频率资料…"
+                                    else -> "仅星历 · SGP4/SDP4 · 未收录收发频率"
+                                },
+                                color = if (hasFrequency) Pal.Muted else Pal.Amber,
+                                fontSize = 10.sp,
+                            )
                         }
                         TextButton({ pickerQuery = ""; picker = true }) { uk.hamdigital.ui.Text("选择", color = Pal.Cyan) }
                     }
                     uk.hamdigital.ui.Text("${catalog.size} 颗卫星 · " + if (tleUpdated > 0L) "星历 ${SAT_T.format(Instant.ofEpochMilli(tleUpdated))} UTC" else "内置星历，建议联网更新", color = Pal.Muted, fontSize = 10.sp)
                     if (note.isNotBlank()) uk.hamdigital.ui.Text(note, color = Pal.Green, fontSize = 10.sp)
+                    if (frequencyLookupNote.isNotBlank()) uk.hamdigital.ui.Text(frequencyLookupNote, color = if (hasFrequency) Pal.Green else Pal.Amber, fontSize = 10.sp)
                 }
             }
             if (!supportsUv) {
@@ -266,7 +303,12 @@ fun SatelliteScreen(vm: MainViewModel) {
                                 uk.hamdigital.ui.Text("下行 ${formatHz(selected.downlinkHz)} → ${formatHz(l.down)}  ${signedHz(l.down - selected.downlinkHz)}", color = Pal.Green, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                                 uk.hamdigital.ui.Text("上行 ${formatHz(selected.uplinkHz)} → ${formatHz(l.up)}  ${signedHz(l.up - selected.uplinkHz)}", color = Pal.Cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                             } else {
-                                uk.hamdigital.ui.Text("该卫星暂无收发频率资料，仅提供星历、过境与位置；自动多普勒和卫星预置调谐已禁用。", color = Pal.Amber, fontSize = 10.sp, lineHeight = 14.sp)
+                                val lookup = when {
+                                    frequencyLookupRunning -> "正在查询 SatNOGS DB…"
+                                    frequencyLookupNote.isNotBlank() -> "$frequencyLookupNote。"
+                                    else -> ""
+                                }
+                                uk.hamdigital.ui.Text("该卫星暂无内置收发频率。$lookup 仅提供星历、过境与位置；自动多普勒和卫星预置调谐已禁用。", color = Pal.Amber, fontSize = 10.sp, lineHeight = 14.sp)
                             }
                             uk.hamdigital.ui.Text("方位 %.1f° · 仰角 %.1f° · 距离 %.0f km · 径向速度 %.2f km/s".format(l.az, l.el, l.range, l.rate), color = Pal.Muted, fontSize = 10.sp)
                         }

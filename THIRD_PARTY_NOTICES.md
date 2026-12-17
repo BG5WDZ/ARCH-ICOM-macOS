@@ -31,20 +31,23 @@
 
 ## macOS 端运行与构建依赖
 
-| 组件 | 用途 | 许可证 |
-| --- | --- | --- |
-| Kotlin 2.4 / kotlinx-coroutines（含 -swing） | 语言与协程 | Apache-2.0 |
-| Compose Multiplatform / Compose Desktop（含 Skiko、Material3、Material Icons Extended） | macOS 桌面 UI 与渲染 | Apache-2.0 |
-| org.json | JSON 解析（电台档案） | JSON License |
-| predict4java | SGP4/SDP4 轨道、过境与多普勒计算 | MIT |
-| JUnit 4 | 单元测试（仅测试） | EPL-1.0 |
-| OpenJDK (Amazon Corretto 17) | 构建与打包时裁剪的运行库 | GPL-2.0 with Classpath Exception |
-| Orbitron 字体（`orbitron.ttf`） | 界面标题字体 | SIL OFL 1.1（见 `licenses/Orbitron-OFL.txt`） |
+| 组件 | 用途 | 许可证 | 来源 |
+| --- | --- | --- | --- |
+| Kotlin 2.4 / kotlinx-coroutines（含 -swing） | 语言与协程 | Apache-2.0 | JetBrains |
+| Compose Multiplatform / Compose Desktop（含 Skiko、Material3、Material Icons Extended） | macOS 桌面 UI 与渲染 | Apache-2.0 | JetBrains / Google |
+| org.json | JSON 解析（电台档案） | JSON License | JSON.org |
+| predict4java | SGP4/SDP4 轨道、过境与多普勒计算 | MIT | https://github.com/g4dpz/predict4java |
+| SatNOGS DB | 在线查询并缓存卫星收发频率资料（按 NORAD 编号，缓存 7 天） | 数据 CC BY-SA 4.0；软件 AGPL-3.0 | Libre Space Foundation / https://db.satnogs.org |
+| IARU Amateur Satellite Frequency Coordination | AO-123 等卫星频率核对参考 | 公开协调资料 | https://iaru.amsat-uk.org |
+| JUnit 4 | 单元测试（仅测试） | EPL-1.0 | JUnit Team |
+| OpenJDK (Amazon Corretto 17) | 构建与打包时裁剪的运行库 | GPL-2.0 with Classpath Exception | Amazon / OpenJDK |
+| Orbitron 字体（`orbitron.ttf`） | 界面标题字体 | SIL OFL 1.1（见 `licenses/Orbitron-OFL.txt`） | The Orbitron Project Authors |
 
 ## 数据与兼容层
 
 - `desktop/src/main/resources/assets/world.bin`：由 Natural Earth（公共领域）生成的世界陆地/国界轮廓数据。
-- 业余卫星默认 TLE：上游内置示例，可在应用内通过 CelesTrak 更新（公共轨道数据）。
+- 业余卫星默认 TLE：上游内置示例，可在应用内通过 CelesTrak（美国第 18 太空防御中队公开数据的镜像分发）更新；
+  无内置频率的卫星通过 SatNOGS DB 在线查询（CC BY-SA 4.0）并本地缓存 7 天；AO-123 频率依据 IARU 频率协调资料核对。
 - `desktop/src/main/java/android/graphics/`：本移植新增的最小 AWT 图形兼容层，仅用于承载上游 SSTV 编解码器的
   `Bitmap`/`Canvas`/`Paint` 等 API；不是 Android 运行时，也不包含 Android 专有代码。
 

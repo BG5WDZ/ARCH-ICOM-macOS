@@ -112,7 +112,7 @@ fun RigBar(m: Mode, autoTune: Boolean = true, afterPttLock: @Composable RowScope
                     .padding(horizontal = 6.dp, vertical = 3.dp),
             ) { uk.hamdigital.ui.Text(rig.freqText, color = Pal.Text, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 20.sp) } // 14.074.000
             uk.hamdigital.ui.Text("  ${rig.modeText}", color = Pal.Cyan, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)                 // USB-D
-            TextButton(onClick = { PttLock.toggle() }, contentPadding = PaddingValues(horizontal = 5.dp)) {
+            TextButton(onClick = { PttLock.toggle() }, modifier = Modifier.width(62.dp), contentPadding = PaddingValues(0.dp)) {
                 uk.hamdigital.ui.Text(if (pttLocked) "PTT锁" else "已解锁", color = if (pttLocked) Pal.Amber else Pal.Green, fontSize = 10.sp)
             }
             afterPttLock()

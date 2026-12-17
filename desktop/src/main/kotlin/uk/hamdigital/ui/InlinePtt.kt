@@ -29,6 +29,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -102,7 +103,10 @@ private fun VoicePttButton(
     DisposableEffect(Unit) { onDispose { VoiceTx.stop() } }
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (error.isNotBlank()) uk.hamdigital.ui.Text(error, color = Pal.Red, fontSize = 10.sp, modifier = Modifier.padding(bottom = 3.dp))
+        // Fixed-height status line: lock/unlock notices must never resize the surrounding layout.
+        Box(Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.Center) {
+            if (error.isNotBlank()) uk.hamdigital.ui.Text(error, color = Pal.Red, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         val buttonSize = Modifier.fillMaxWidth().height(buttonHeight)
         Box(buttonSize) {
             Box(

@@ -1,5 +1,7 @@
 package uk.hamdigital.core
 
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -28,7 +30,10 @@ object SatelliteCatalog {
     private const val PREFS = "satellite_catalog"
     private const val KEY_TLE = "tle_text"
     private const val KEY_UPDATED = "updated_at"
+    private const val KEY_FREQ_CACHE = "frequency_cache_v1"
+    private const val FREQ_CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
     private const val CELESTRAK = "https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=tle"
+    private const val SATNOGS = "https://db.satnogs.org/api/transmitters/?satellite__norad_cat_id="
 
     val defaults = listOf(
         SatelliteInfo(
@@ -73,6 +78,12 @@ object SatelliteCatalog {
             "2 22825  98.6697  42.7874 0007796 336.0514  24.0305 14.30978208730948",
             436_795_000L, 145_850_000L, uplinkToneTenths = 670,
         ),
+        SatelliteInfo(
+            "ASRTU-1 (AO-123)", "61781",
+            "1 61781U 24199AY  26350.92329684  .00006158  00000+0  16486-3 0  9994",
+            "2 61781  97.2712 217.9438 0013679  18.8485 341.3264 15.38299215161991",
+            435_400_000L, 145_850_000L, uplinkToneTenths = 670,
+        ),
     )
 
     private fun prefs() = PrefsStore.get(PREFS)
@@ -83,19 +94,21 @@ object SatelliteCatalog {
         val raw = p.getString(KEY_TLE, "").orEmpty()
         val parsed = parse(raw)
         if (parsed.isEmpty()) return defaults
+        val freqCache = frequencyCache()
 
         val refreshed = parsed.mapNotNull { (id, tle) ->
             val base = defaults.firstOrNull { it.catalogNumber == id }
             val name = tle.first.ifBlank { base?.name.orEmpty() }
             if (name.isBlank()) return@mapNotNull null
-            if (base != null) {
+            val info = if (base != null) {
                 base.copy(name = name, line1 = tle.second, line2 = tle.third)
             } else {
                 SatelliteInfo(name, id, tle.second, tle.third, 0L, 0L)
             }
+            info.withCachedFrequency(freqCache)
         }
         // Keep the curated defaults as a fallback if CelesTrak's amateur group does not currently list one.
-        val missingDefaults = defaults.filter { it.catalogNumber !in parsed.keys }
+        val missingDefaults = defaults.filter { it.catalogNumber !in parsed.keys }.map { it.withCachedFrequency(freqCache) }
         return (refreshed + missingDefaults).sortedWith(
             compareBy<SatelliteInfo> { defaultOrder[it.catalogNumber] ?: Int.MAX_VALUE }
                 .thenBy { it.name.lowercase() }
@@ -105,25 +118,102 @@ object SatelliteCatalog {
     fun lastUpdated(): Long = prefs().getLong(KEY_UPDATED, 0L)
 
     suspend fun refresh(): Int = withContext(Dispatchers.IO) {
+        try {
+            val raw = fetchWithFallback(CELESTRAK, 8_000, 20_000)
+            val count = save(raw)
+            if (count == 0) error("星历格式无有效卫星")
+            count
+        } catch (error: Throwable) {
+            throw IllegalStateException(networkReason(error, "CelesTrak"), error)
+        }
+    }
+
+    /** Online frequency lookup from SatNOGS DB for satellites without built-in transponder data. */
+    suspend fun lookupFrequency(norad: String, force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        val cache = frequencyCache()
+        if (!force) {
+            val entry = cache.optJSONObject(norad)
+            if (entry != null && System.currentTimeMillis() - entry.optLong("updated", 0L) < FREQ_CACHE_TTL_MS) {
+                return@withContext entry.optLong("downlink", 0L) > 0L && entry.optLong("uplink", 0L) > 0L
+            }
+        }
+        val raw = try {
+            fetchWithFallback("$SATNOGS$norad&format=json", 6_000, 15_000)
+        } catch (error: Throwable) {
+            throw IllegalStateException(networkReason(error, "SatNOGS"), error)
+        }
+        val transponder = chooseTransponder(JSONArray(raw))
+        val entry = JSONObject().apply {
+            put("updated", System.currentTimeMillis())
+            put("downlink", transponder?.downlink ?: 0L)
+            put("uplink", transponder?.uplink ?: 0L)
+            put("linear", transponder?.linear ?: false)
+        }
+        cache.put(norad, entry)
+        prefs().edit().putString(KEY_FREQ_CACHE, cache.toString()).apply()
+        transponder != null
+    }
+
+    private data class Transponder(val downlink: Long, val uplink: Long, val linear: Boolean)
+
+    private fun chooseTransponder(array: JSONArray): Transponder? {
+        var best: Transponder? = null
+        var bestScore = Int.MIN_VALUE
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            if (!o.optBoolean("alive", false) || !o.optString("status").equals("active", true)) continue
+            if (o.optBoolean("frequency_violation", false) || o.optBoolean("unconfirmed", false)) continue
+            val uplink = o.optLong("uplink_low", 0L)
+            val downlink = o.optLong("downlink_low", 0L)
+            if (uplink <= 0L || downlink <= 0L) continue
+            val type = o.optString("type")
+            val mode = o.optString("mode").uppercase()
+            val service = o.optString("service")
+            val coordination = o.optString("iaru_coordination")
+            var score = 10
+            if (type.equals("Transceiver", true) || type.equals("Transponder", true)) score += 100
+            if (service.equals("Amateur", true)) score += 40
+            if (coordination.contains("Coordinated", true)) score += 20
+            score += if (mode.startsWith("FM")) 30 else if (mode in setOf("USB", "LSB", "SSB", "CW")) 20 else 0
+            if (score > bestScore) {
+                bestScore = score
+                best = Transponder(downlink, uplink, linear = !mode.startsWith("FM"))
+            }
+        }
+        return best
+    }
+
+    private fun frequencyCache(): JSONObject =
+        runCatching { JSONObject(prefs().getString(KEY_FREQ_CACHE, "{}").orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
+
+    private fun SatelliteInfo.withCachedFrequency(cache: JSONObject): SatelliteInfo {
+        if (hasFrequencies) return this
+        val entry = cache.optJSONObject(catalogNumber) ?: return this
+        if (System.currentTimeMillis() - entry.optLong("updated", 0L) >= FREQ_CACHE_TTL_MS) return this
+        val down = entry.optLong("downlink", 0L)
+        val up = entry.optLong("uplink", 0L)
+        if (down <= 0L || up <= 0L) return this
+        return copy(downlinkHz = down, uplinkHz = up, linearTransponder = entry.optBoolean("linear", false))
+    }
+
+    private fun networkReason(error: Throwable?, source: String): String = when (error) {
+        is SocketTimeoutException -> "连接 $source 超时"
+        is SSLException -> "TLS 握手失败"
+        else -> error?.message ?: "网络不可用"
+    }
+
+    private fun fetchWithFallback(url: String, connectMs: Int, readMs: Int): String {
         var lastError: Throwable? = null
-        // macOS system proxies can break Java's TLS handshake (observed with Clash). Try a direct connection first,
+        // macOS system proxies can break Java's TLS handshake (observed with Clash). Try direct first,
         // then fall back to the JVM system-proxy route for networks that require a proxy.
-        for ((direct, connectMs, readMs) in listOf(Triple(true, 8_000, 20_000), Triple(false, 5_000, 12_000))) {
+        for ((direct, ct, rt) in listOf(Triple(true, connectMs, readMs), Triple(false, minOf(connectMs, 5_000), minOf(readMs, 12_000)))) {
             try {
-                val raw = fetch(CELESTRAK, direct, connectMs, readMs)
-                val count = save(raw)
-                if (count == 0) error("星历格式无有效卫星")
-                return@withContext count
+                return fetch(url, direct, ct, rt)
             } catch (error: Throwable) {
                 lastError = error
             }
         }
-        val reason = when (val error = lastError) {
-            is SocketTimeoutException -> "连接 CelesTrak 超时"
-            is SSLException -> "TLS 握手失败"
-            else -> error?.message ?: "网络不可用"
-        }
-        throw IllegalStateException(reason, lastError)
+        throw lastError ?: IllegalStateException("网络不可用")
     }
 
     private fun fetch(url: String, direct: Boolean, connectTimeoutMs: Int, readTimeoutMs: Int): String {
