@@ -77,7 +77,7 @@
 - 高级模式（自上游 advanced 3.2.10 移植）：
   - 数据通信：FT8 / FT4 / FT2（ft8_lib，自动通联与日志）、WSPR（wsprd、信标、WSPRnet 上传）、JS8Call、JTTY、RTTY / PSK31 / 63 / 125 / Olivia（fldigi）、CW 解码与电台键控、APRS / AX.25（Dire Wolf）、FreeDATA。
   - 图像与语音：SSTV 收发（Robot36 / SSTV Encoder 2）、WEFAX 天气传真（fldigi）、D-STAR / DV 数字语音、FreeDV（codec2 700D/700E/1600 与 RADE V1 + Opus FARGAN 神经声码器）。
-  - 卫星：刷新后展示 CelesTrak amateur 组的全部卫星（当前约 94 颗），不再只保留内置卫星；内置 ISS、SO-50、AO-91、FO-29、RS-44、AO-7、AO-27、AO-123（ASRTU-1，145.850 MHz 上行 67 Hz 亚音 / 435.400 MHz 下行 FM）等频率资料，未内置的卫星在选中时自动查询 SatNOGS DB 并本地缓存 7 天；提供过境预测、多普勒上下行频率计算与 rotctld 云台控制（`predict4java`）。仍无可用收发频率资料的卫星会标注“仅星历”，可查看轨道/过境/位置，但禁用自动多普勒调谐，避免误调电台。
+  - 卫星：刷新后展示 CelesTrak amateur 组的全部卫星（当前约 94 颗），不再只保留内置卫星；内置 ISS、SO-50、AO-91、FO-29、RS-44、AO-7、AO-27、AO-123（ASRTU-1，145.850 MHz 上行 67 Hz 亚音 / 435.400 MHz 下行 FM）等频率资料，未内置的卫星在选中时自动查询 SatNOGS DB 并本地缓存 7 天；提供过境预测、多普勒上下行频率计算与 rotctld 云台控制（`predict4java`）。卫星选择页支持“默认 / 按剩余时间”两种排序：后者把过境中（已在境内）的卫星排最前，其后按距下一次过境的剩余时间由近到远排列，并显示倒计时和最高仰角；无过境数据的排最后。仍无可用收发频率资料的卫星会标注“仅星历”，可查看轨道/过境/位置，但禁用自动多普勒调谐，避免误调电台。
   - 高级版设置项：FT8 中文国家名、APRS SSID、WSPRnet 上传与报告功率。
 - 通信日志：ADIF 记录查看/新增/编辑/删除；导出与导入改为 macOS 文件选择框（`JFileChooser`）。
 - 使用指南页、PTT 锁定与发射安全看门狗（与原版一致）。
@@ -157,7 +157,7 @@
   ```
 
   已移植原项目与高级版的测试并新增 `PlatformPersistenceTest`、`DesktopAudioTest`、`NativeDecodersSmokeTest`，
-  共 **117** 个常规测试全部通过（另有 2 个可选联网星历/频率测试默认跳过，可用 `ARCH_ICOM_NETWORK_TEST=1` 启用；覆盖 CI-V 编解码、协议包解析、频谱装配、网关音频装配、网络路由/保活判定、
+  共 **120** 个常规测试全部通过（另有 2 个可选联网星历/频率测试默认跳过，可用 `ARCH_ICOM_NETWORK_TEST=1` 启用；覆盖 CI-V 编解码、协议包解析、频谱装配、网关音频装配、网络路由/保活判定、
   日志、设置/档案/加密存储持久化、DXCC 中文化、APRS、卫星预测、音频聊天以及两套 arm64 原生解码库的实际加载与编解码冒烟测试等）。
 
 ## 频谱样式（macOS 版新增）
@@ -196,7 +196,7 @@
 
 **已验证**
 
-- `./gradlew :desktop:test`：117 个常规测试全部通过（可选联网星历/频率测试默认跳过）。
+- `./gradlew :desktop:test`：120 个常规测试全部通过（可选联网星历/频率测试默认跳过）。
 - `ARCH_ICOM_NETWORK_TEST=1 ./gradlew :desktop:test --tests "uk.hamdigital.core.SatelliteCatalogTest"`：实测直连 CelesTrak 更新星历成功。
 - 联网星历/频率测试同时验证星历返回完整列表，以及未内置频率的 AO-73 可通过 SatNOGS DB 自动补充收发频率。
 - `NativeDecodersSmokeTest` 在 macOS arm64 上实际加载 `libhamdigital.dylib` 与 `libhamrade.dylib`，完成 FT8 编码→解码往返、WSPR/JS8/JTTY/RTTY/APRS 合成、codec2 FreeDV、FreeDATA、RADE 与 WEFAX 调用。

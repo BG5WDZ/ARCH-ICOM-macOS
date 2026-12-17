@@ -33,6 +33,7 @@ import uk.hamdigital.core.HamlibRotator
 import uk.hamdigital.core.Locator
 import uk.hamdigital.core.PrefsStore
 import uk.hamdigital.core.SatelliteCatalog
+import uk.hamdigital.core.SatelliteInfo
 import uk.hamdigital.rig.Ic705
 import uk.hamdigital.rig.SatellitePttGuard
 import uk.hamdigital.rig.RigState
@@ -48,7 +49,60 @@ import kotlin.math.sin
 
 private data class SatLive(val az: Double, val el: Double, val range: Double, val rate: Double, val down: Long, val up: Long, val lat: Double, val lon: Double)
 private data class SatPass(val start: Long, val end: Long, val maxEl: Double, val aos: Int, val los: Int)
+internal data class SatPassWindow(val startMs: Long, val endMs: Long, val maxEl: Double)
+internal enum class SatelliteSort { DEFAULT, REMAINING }
 private val SAT_T = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZoneOffset.UTC)
+
+private fun computePassWindows(catalog: List<uk.hamdigital.core.SatelliteInfo>, lat: Double, lon: Double, nowMs: Long): Map<String, SatPassWindow?> {
+    val ground = GroundStationPosition(lat, lon, 0.0)
+    val now = Date(nowMs)
+    return catalog.associate { sat ->
+        sat.catalogNumber to runCatching {
+            val tle = TLE(arrayOf(sat.name, sat.line1, sat.line2))
+            val predictor = PassPredictor(tle, ground)
+            val first = predictor.nextSatPass(now, true)
+            val pass = if (first != null && !first.endTime.before(now)) first else predictor.nextSatPass(now, false)
+            pass?.let { SatPassWindow(it.startTime.time, it.endTime.time, it.maxEl) }
+        }.getOrNull()
+    }
+}
+
+private fun formatRemaining(ms: Long): String {
+    val total = (ms / 1000L).coerceAtLeast(0L)
+    val h = total / 3600L
+    val m = total % 3600L / 60L
+    val s = total % 60L
+    return if (h > 0L) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+}
+
+/** Remaining-time order: in-pass first (ending soonest first), then upcoming passes by AOS delay, then no-pass items. */
+internal fun orderSatellitesForPicker(
+    catalog: List<SatelliteInfo>,
+    sortMode: SatelliteSort,
+    passInfo: Map<String, SatPassWindow?>,
+    nowMs: Long,
+): List<SatelliteInfo> {
+    if (sortMode == SatelliteSort.DEFAULT || passInfo.isEmpty()) return catalog
+    val defaultOrder = catalog.withIndex().associate { it.value.catalogNumber to it.index }
+    return catalog.sortedWith(
+        compareBy<SatelliteInfo> { sat ->
+            val window = passInfo[sat.catalogNumber]
+            when {
+                window == null -> 2
+                nowMs in window.startMs..window.endMs -> 0
+                nowMs < window.startMs -> 1
+                else -> 2
+            }
+        }.thenBy { sat ->
+            val window = passInfo[sat.catalogNumber] ?: return@thenBy Long.MAX_VALUE
+            when {
+                nowMs in window.startMs..window.endMs -> window.endMs - nowMs
+                nowMs < window.startMs -> window.startMs - nowMs
+                else -> Long.MAX_VALUE
+            }
+        }.thenBy { defaultOrder[it.catalogNumber] ?: Int.MAX_VALUE }
+    )
+}
 
 @Composable
 fun SatelliteScreen(vm: MainViewModel) {
@@ -64,6 +118,13 @@ fun SatelliteScreen(vm: MainViewModel) {
     val hasFrequency = selected.hasFrequencies
     var picker by remember { mutableStateOf(false) }
     var pickerQuery by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf(SatelliteSort.DEFAULT) }
+    var passInfo by remember { mutableStateOf<Map<String, SatPassWindow?>>(emptyMap()) }
+    var passInfoLoading by remember { mutableStateOf(false) }
+    var passInfoError by remember { mutableStateOf("") }
+    var passComputedFor by remember { mutableStateOf("") }
+    var passRefreshTick by remember { mutableIntStateOf(0) }
+    var pickerNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var tleUpdated by remember { mutableStateOf(SatelliteCatalog.lastUpdated()) }
     var refreshing by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
@@ -133,6 +194,48 @@ fun SatelliteScreen(vm: MainViewModel) {
         } finally {
             if (selectedId == targetId) frequencyLookupRunning = false
         }
+    }
+
+    val catalogOrbitVersion = remember(catalog) {
+        catalog.joinToString("|") { "${it.catalogNumber}:${it.line1}:${it.line2}" }.hashCode()
+    }
+    val passComputeKey = "${settings.locator}|$tleUpdated|$catalogOrbitVersion"
+
+    LaunchedEffect(picker, sortMode) {
+        while (picker && sortMode == SatelliteSort.REMAINING) {
+            pickerNow = System.currentTimeMillis()
+            delay(500)
+        }
+    }
+
+    LaunchedEffect(picker, sortMode, passComputeKey, passRefreshTick) {
+        if (!picker || sortMode != SatelliteSort.REMAINING) return@LaunchedEffect
+        val location = Locator.toLatLon(settings.locator)
+        if (location == null) {
+            passInfo = emptyMap(); passComputedFor = ""; passInfoLoading = false
+            passInfoError = "按剩余时间排序需要先在设置中填写有效 Maidenhead 网格"
+            return@LaunchedEffect
+        }
+        val now = System.currentTimeMillis()
+        val expired = passInfo.values.any { it != null && now >= it.endMs }
+        if (passComputedFor == passComputeKey && !expired) {
+            passInfoError = ""
+            return@LaunchedEffect
+        }
+        if (passComputedFor != passComputeKey) passInfo = emptyMap()
+        passInfoLoading = true
+        passInfoError = ""
+        val snapshot = catalog
+        val computed = withContext(Dispatchers.Default) { computePassWindows(snapshot, location.first, location.second, now) }
+        passInfo = computed
+        passComputedFor = passComputeKey
+        passInfoLoading = false
+        pickerNow = System.currentTimeMillis()
+    }
+
+    LaunchedEffect(pickerNow, picker, sortMode, passInfoLoading) {
+        if (!picker || sortMode != SatelliteSort.REMAINING || passInfoLoading) return@LaunchedEffect
+        if (passInfo.values.any { it != null && pickerNow >= it.endMs }) passRefreshTick++
     }
 
     fun satelliteMode(): Int = if (selectedNow.linearTransponder) 0x01 else 0x05
@@ -359,19 +462,49 @@ fun SatelliteScreen(vm: MainViewModel) {
         )
     }
     if (picker) {
-        val shown = catalog.filter {
+        val ordered = if (sortMode == SatelliteSort.REMAINING && passInfoError.isBlank()) {
+            orderSatellitesForPicker(catalog, sortMode, passInfo, pickerNow)
+        } else catalog
+        val shown = ordered.filter {
             pickerQuery.isBlank() || it.name.contains(pickerQuery.trim(), ignoreCase = true) || it.catalogNumber.contains(pickerQuery.trim(), true)
         }
         AlertDialog(onDismissRequest = { picker = false }, title = { uk.hamdigital.ui.Text("选择业余卫星") }, text = {
             Column(Modifier.widthIn(min = 440.dp, max = 580.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 uk.hamdigital.ui.Text("共 ${catalog.size} 颗 · 有频率资料 ${catalog.count { it.hasFrequencies }} 颗 · 仅星历 ${catalog.count { !it.hasFrequencies }} 颗", color = Pal.Muted, fontSize = 11.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    uk.hamdigital.ui.Text("排序", color = Pal.Muted, fontSize = 11.sp)
+                    SmallChip("默认", sortMode == SatelliteSort.DEFAULT) { sortMode = SatelliteSort.DEFAULT }
+                    SmallChip("按剩余时间", sortMode == SatelliteSort.REMAINING) { sortMode = SatelliteSort.REMAINING }
+                    if (sortMode == SatelliteSort.REMAINING && passInfoLoading) uk.hamdigital.ui.Text("正在计算过境时间…", color = Pal.Amber, fontSize = 10.sp)
+                }
+                if (sortMode == SatelliteSort.REMAINING) {
+                    uk.hamdigital.ui.Text(
+                        passInfoError.ifBlank { "过境中（已在境内）优先，其后按距下一次过境的剩余时间由近到远排列" },
+                        color = if (passInfoError.isNotBlank()) Pal.Amber else Pal.Muted,
+                        fontSize = 10.sp,
+                    )
+                }
                 CompactField(pickerQuery, { pickerQuery = it.take(32) }, "搜索卫星名称或 NORAD 编号", Modifier.fillMaxWidth())
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 390.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(shown, key = { it.catalogNumber }) { sat ->
                         val badge = when { !sat.hasFrequencies -> "仅星历" to Pal.Amber; sat.linearTransponder -> "线性" to Pal.Cyan; else -> "FM" to Pal.Green }
-                        ArchPressable({ selectedId = sat.catalogNumber; picker = false }, Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.CenterStart) {
+                        val window = passInfo[sat.catalogNumber]
+                        val passLabel: Pair<String, Color>? = if (sortMode == SatelliteSort.REMAINING) {
+                            when {
+                                passInfoError.isNotBlank() -> "无法计算过境" to Pal.Dim
+                                passInfoLoading && passInfo.isEmpty() -> "正在计算…" to Pal.Dim
+                                window == null -> "无过境数据" to Pal.Dim
+                                pickerNow in window.startMs..window.endMs -> "过境中 · 余 ${formatRemaining(window.endMs - pickerNow)} · 最高 %.0f°".format(window.maxEl) to Pal.Green
+                                pickerNow < window.startMs -> "剩余 ${formatRemaining(window.startMs - pickerNow)} · 最高 %.0f°".format(window.maxEl) to Pal.Cyan
+                                else -> "正在更新过境…" to Pal.Dim
+                            }
+                        } else null
+                        ArchPressable({ selectedId = sat.catalogNumber; picker = false }, Modifier.fillMaxWidth().height(if (passLabel != null) 54.dp else 44.dp), contentAlignment = Alignment.CenterStart) {
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (sat.catalogNumber == selectedId) Pal.IcomBlue.copy(alpha = 0.3f) else Pal.Surface2).border(1.dp, if (sat.catalogNumber == selectedId) Pal.IcomBlueBright else Pal.Border, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 7.dp)) {
-                                uk.hamdigital.ui.Text(sat.name, color = Pal.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Column(Modifier.weight(1f)) {
+                                    uk.hamdigital.ui.Text(sat.name, color = Pal.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (passLabel != null) uk.hamdigital.ui.Text(passLabel.first, color = passLabel.second, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                                 uk.hamdigital.ui.Text(badge.first, color = badge.second, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp))
                             }
                         }
