@@ -131,6 +131,7 @@ fun main() {
                 runCatching { uk.hamdigital.core.FreeDv.close() }
                 runCatching { Transmitter.halt() }
                 runCatching { TxControl.stopAll() }
+                runCatching { uk.hamdigital.ui.SatelliteTracker.stop() }
                 runCatching { uk.hamdigital.rig.SatellitePttGuard.clear() }
                 runCatching { IcomNet.forceUnkey() }
                 runCatching { Ic705.ptt(false) }
@@ -164,6 +165,7 @@ fun main() {
                     }
                     println("ARCH_ICOM_SMOKE_DONE")
                     runCatching { uk.hamdigital.core.FreeDv.close() }
+                    runCatching { uk.hamdigital.ui.SatelliteTracker.stop() }
                     runCatching { uk.hamdigital.rig.SatellitePttGuard.clear() }
                     runCatching { uk.hamdigital.core.AudioChat.flush() }
                     runCatching { AudioIn.shutdown() }

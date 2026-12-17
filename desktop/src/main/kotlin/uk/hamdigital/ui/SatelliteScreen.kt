@@ -38,8 +38,6 @@ import uk.hamdigital.core.PrefsStore
 import uk.hamdigital.core.SatelliteCatalog
 import uk.hamdigital.core.SatelliteInfo
 import uk.hamdigital.rig.Ic705
-import uk.hamdigital.rig.SatellitePttGuard
-import uk.hamdigital.rig.RigState
 import uk.me.g4dpz.satellite.GroundStationPosition
 import uk.me.g4dpz.satellite.PassPredictor
 import uk.me.g4dpz.satellite.TLE
@@ -50,7 +48,6 @@ import java.util.Date
 import kotlin.math.cos
 import kotlin.math.sin
 
-private data class SatLive(val az: Double, val el: Double, val range: Double, val rate: Double, val down: Long, val up: Long, val lat: Double, val lon: Double)
 private data class SatPass(val start: Long, val end: Long, val maxEl: Double, val aos: Int, val los: Int)
 internal data class SatPassWindow(val startMs: Long, val endMs: Long, val maxEl: Double)
 internal enum class SatelliteSort { DEFAULT, REMAINING }
@@ -110,14 +107,16 @@ internal fun orderSatellitesForPicker(
 @Composable
 fun SatelliteScreen(vm: MainViewModel) {
     val settings by vm.settings.collectAsState()
-    val rig by Ic705.state.collectAsState()
     val model by Ic705.model.collectAsState()
     val scope = rememberCoroutineScope()
     val supportsUv = model.satelliteCapable
     val fullDuplex = model.satelliteFullDuplex
     var catalog by remember { mutableStateOf(SatelliteCatalog.load()) }
     val selectableCatalog = remember(catalog) { catalog.filter { it.hasFrequencies } }
-    var selectedId by rememberSaveable { mutableStateOf(catalog.first().catalogNumber) }
+    val restoredSelectedId = SatelliteTracker.selectedId.value.takeIf { id ->
+        selectableCatalog.any { it.catalogNumber == id }
+    } ?: selectableCatalog.firstOrNull()?.catalogNumber ?: catalog.first().catalogNumber
+    var selectedId by rememberSaveable { mutableStateOf(restoredSelectedId) }
     val selected = selectableCatalog.firstOrNull { it.catalogNumber == selectedId } ?: selectableCatalog.firstOrNull() ?: catalog.first()
     val hasFrequency = selected.hasFrequencies
     var picker by remember { mutableStateOf(false) }
@@ -135,12 +134,9 @@ fun SatelliteScreen(vm: MainViewModel) {
     var note by remember { mutableStateOf("") }
     var frequencyLookupRunning by remember { mutableStateOf(false) }
     var frequencyLookupNote by remember { mutableStateOf("") }
-    // Doppler tracking is deliberately page-local: leaving for Control stops automatic retuning,
-    // and coming back must not silently restore tracking and move the radio again.
-    var tracking by remember { mutableStateOf(false) }
-    var live by remember { mutableStateOf<SatLive?>(null) }
+    val tracking by SatelliteTracker.tracking.collectAsState()
+    val live by SatelliteTracker.live.collectAsState()
     val txActive by VoiceTx.active.collectAsState()
-    val txActiveNow by rememberUpdatedState(txActive)
     var passes by remember { mutableStateOf(emptyList<SatPass>()) }
     var pass by remember { mutableStateOf<SatPass?>(null) }
     var showMap by remember { mutableStateOf(false) }
@@ -149,13 +145,6 @@ fun SatelliteScreen(vm: MainViewModel) {
     var rotHost by rememberSaveable { mutableStateOf(rotPrefs.getString("host", "127.0.0.1") ?: "127.0.0.1") }
     var rotPort by rememberSaveable { mutableStateOf((rotPrefs.getInt("port", 4533)).toString()) }
     var rotStatus by remember { mutableStateOf("云台：rotctld 未连接") }
-    val trackingNow by rememberUpdatedState(tracking)
-    val rigNow by rememberUpdatedState(rig)
-    val selectedNow by rememberUpdatedState(selected)
-    val supportsUvNow by rememberUpdatedState(supportsUv)
-    val liveNow by rememberUpdatedState(live)
-    val fullDuplexNow by rememberUpdatedState(fullDuplex)
-    val hasFrequencyNow by rememberUpdatedState(hasFrequency)
     val locator = remember(settings.locator) { Locator.toLatLon(settings.locator) }
     val lat = locator?.first
     val lon = locator?.second
@@ -170,6 +159,14 @@ fun SatelliteScreen(vm: MainViewModel) {
         tle == null -> "该卫星星历数据无法解析"
         predictor == null -> "轨道计算初始化失败"
         else -> null
+    }
+
+    DisposableEffect(Unit) {
+        SatelliteTracker.setViewerActive(true)
+        onDispose { SatelliteTracker.setViewerActive(false) }
+    }
+    LaunchedEffect(selected, lat, lon, fullDuplex, supportsUv) {
+        SatelliteTracker.configure(selected, lat, lon, fullDuplex, supportsUv)
     }
     val trackProblem = when {
         !hasFrequency -> "该卫星暂无频率资料"
@@ -245,34 +242,8 @@ fun SatelliteScreen(vm: MainViewModel) {
         if (passInfo.values.any { it != null && pickerNow >= it.endMs }) passRefreshTick++
     }
 
-    fun satelliteMode(): Int = if (selectedNow.linearTransponder) 0x01 else 0x05
-
-    fun prepareSatelliteTx(): Boolean {
-        if (!trackingNow || !supportsUvNow || !hasFrequencyNow) return false
-        val l = liveNow ?: return false
-        if (l.up <= 0L) return false
-        repeat(2) {
-            if (Ic705.setFrequencyForSatelliteAndAwait(fullDuplexNow, transmit = true, hz = l.up, mode = satelliteMode())) {
-                if (selectedNow.uplinkToneTenths > 0) {
-                    Ic705.setToneFrequency(selectedNow.uplinkToneTenths)
-                    Ic705.setToneMode(1)
-                }
-                return true
-            }
-            try { Thread.sleep(100L) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return false }
-        }
-        return false
-    }
-
-    fun restoreSatelliteRx() {
-        if (!hasFrequencyNow) return
-        val l = liveNow ?: return
-        Ic705.setFrequencyForSatelliteAndAwait(fullDuplexNow, transmit = false, hz = l.down, mode = satelliteMode())
-        if (selectedNow.uplinkToneTenths > 0) Ic705.setToneMode(0)
-    }
-
     LaunchedEffect(predictor, selected) {
-        live = null; pass = null; passes = emptyList()
+        pass = null; passes = emptyList()
         if (predictor == null) return@LaunchedEffect
         passes = withContext(Dispatchers.IO) {
             buildList {
@@ -285,40 +256,16 @@ fun SatelliteScreen(vm: MainViewModel) {
             }
         }
         pass = passes.firstOrNull()
-        while (true) {
-            val now = Date()
-            live = withContext(Dispatchers.IO) { runCatching {
-                val p = predictor.getPositions(now, 1, 0, 1).first()
-                val down = if (selected.downlinkHz > 0L) predictor.getDownlinkFreq(selected.downlinkHz, now) else 0L
-                val up = if (selected.uplinkHz > 0L) predictor.getUplinkFreq(selected.uplinkHz, now) else 0L
-                SatLive(Math.toDegrees(p.azimuth), Math.toDegrees(p.elevation), p.range, p.rangeRate,
-                    down, up,
-                    Math.toDegrees(p.latitude), Math.toDegrees(p.longitude))
-            }.getOrNull() }
-            val l = live
-            if (trackingNow && supportsUvNow && hasFrequencyNow && l != null && l.down > 0L && l.up > 0L && rigNow.link == RigState.Link.CONNECTED) {
-                val mode = satelliteMode()
-                if (txActiveNow) {
-                    Ic705.setFrequencyForSatellite(fullDuplexNow, transmit = true, hz = l.up, mode = mode)
-                } else if (!busyTransmitting()) {
-                    Ic705.setFrequencyForSatellite(fullDuplexNow, transmit = false, hz = l.down, mode = mode)
-                }
-            }
-            delay(if (txActiveNow) 250 else 1000)
-        }
     }
 
-    LaunchedEffect(selected.catalogNumber) {
-        if (!hasFrequency) tracking = false
-    }
-    LaunchedEffect(tracking, predictor, model.hasSatelliteMode, hasFrequency) {
-        if (model.hasSatelliteMode) Ic705.setSatelliteMode(tracking && predictor != null && hasFrequency)
-    }
-    DisposableEffect(supportsUv) {
-        if (supportsUv) SatellitePttGuard.install(::prepareSatelliteTx, ::restoreSatelliteRx)
-        onDispose {
-            SatellitePttGuard.clear()
-            if (model.hasSatelliteMode) Ic705.setSatelliteMode(false)
+    fun toggleTracking() {
+        if (!canTrack) return
+        if (tracking) {
+            SatelliteTracker.setTracking(false)
+        } else {
+            // Configure before tracking so a fast click cannot race the composition effect.
+            SatelliteTracker.configure(selected, lat, lon, fullDuplex, supportsUv)
+            SatelliteTracker.setTracking(true)
         }
     }
 
@@ -338,7 +285,6 @@ fun SatelliteScreen(vm: MainViewModel) {
     }
 
     fun openControlSpectrum() {
-        tracking = false
         runCatching { VoiceTx.stop() }
         runCatching { Transmitter.halt() }
         vm.show(Screen.Control)
@@ -393,7 +339,7 @@ fun SatelliteScreen(vm: MainViewModel) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             uk.hamdigital.ui.Text("下一次过境", color = Pal.Text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            SmallChip(when { trackProblem != null -> "不可跟踪"; tracking -> "跟踪中"; else -> "未跟踪" }, tracking) { if (canTrack) tracking = !tracking }
+                            SmallChip(when { trackProblem != null -> "不可跟踪"; tracking -> "跟踪中"; else -> "未跟踪" }, tracking) { toggleTracking() }
                         }
                         if (predictorProblem != null) uk.hamdigital.ui.Text("无法计算过境：$predictorProblem", color = Pal.Amber, fontSize = 11.sp)
                         else if (passes.isEmpty()) uk.hamdigital.ui.Text("正在计算过境…", color = Pal.Muted, fontSize = 11.sp)
@@ -416,7 +362,7 @@ fun SatelliteScreen(vm: MainViewModel) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             uk.hamdigital.ui.Text("多普勒与过境", color = Pal.Text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            SmallChip(when { trackProblem != null -> "不可跟踪"; tracking -> "停止跟踪"; else -> "开始跟踪" }, tracking) { if (canTrack) tracking = !tracking }
+                            SmallChip(when { trackProblem != null -> "不可跟踪"; tracking -> "停止跟踪"; else -> "开始跟踪" }, tracking) { toggleTracking() }
                         }
                         if (live == null) uk.hamdigital.ui.Text(if (predictorProblem != null) "无法计算位置：$predictorProblem" else "等待轨道和位置计算…", color = if (predictorProblem != null) Pal.Amber else Pal.Muted, fontSize = 11.sp)
                         else {
@@ -434,7 +380,7 @@ fun SatelliteScreen(vm: MainViewModel) {
                             }
                             uk.hamdigital.ui.Text("方位 %.1f° · 仰角 %.1f° · 距离 %.0f km · 径向速度 %.2f km/s".format(l.az, l.el, l.range, l.rate), color = Pal.Muted, fontSize = 10.sp)
                         }
-                        TextButton({ if (canTrack) tracking = !tracking }, enabled = canTrack) { uk.hamdigital.ui.Text(when { trackProblem != null -> "$trackProblem，无法自动多普勒"; tracking -> "停止自动多普勒"; else -> "应用并持续跟踪" }, color = if (!canTrack) Pal.Dim else if (tracking) Pal.Amber else Pal.Green) }
+                        TextButton(::toggleTracking, enabled = canTrack) { uk.hamdigital.ui.Text(when { trackProblem != null -> "$trackProblem，无法自动多普勒"; tracking -> "停止自动多普勒"; else -> "应用并持续跟踪" }, color = if (!canTrack) Pal.Dim else if (tracking) Pal.Amber else Pal.Green) }
                     }
                 }
                 ArchCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
@@ -443,7 +389,7 @@ fun SatelliteScreen(vm: MainViewModel) {
                         GroundTrackView(live?.lat, live?.lon)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton({ showMap = true }, enabled = hasLoc) { uk.hamdigital.ui.Text("打开卫星世界地图", color = Pal.Cyan) }
-                            TextButton({ if (canTrack) tracking = !tracking }, enabled = canTrack) { uk.hamdigital.ui.Text(when { trackProblem != null -> trackProblem; tracking -> "暂停跟踪"; else -> "开始跟踪" }, color = if (!canTrack) Pal.Dim else if (tracking) Pal.Amber else Pal.Green) }
+                            TextButton(::toggleTracking, enabled = canTrack) { uk.hamdigital.ui.Text(when { trackProblem != null -> trackProblem; tracking -> "暂停跟踪"; else -> "开始跟踪" }, color = if (!canTrack) Pal.Dim else if (tracking) Pal.Amber else Pal.Green) }
                         }
                     }
                 }
@@ -466,7 +412,7 @@ fun SatelliteScreen(vm: MainViewModel) {
                     }
                 }
                 InlinePttButton(vm, height = 54.dp)
-                uk.hamdigital.ui.Text("切到控制台会停止自动多普勒跟踪，但保留当前电台频率，可直接在控制台查看该频率的频谱。返回本页不会自动恢复跟踪。", color = Pal.Muted, fontSize = 10.sp, lineHeight = 14.sp)
+                uk.hamdigital.ui.Text("已开启跟踪时，切到控制台会继续卫星跟踪，控制台频谱跟随当前下联频率；切回卫星页仍保留同一颗卫星与跟踪状态。", color = Pal.Muted, fontSize = 10.sp, lineHeight = 14.sp)
                 uk.hamdigital.ui.Text("PTT 已接入卫星预置保护：单工机型先切上行再发射；双工机型使用 MAIN 下行、SUB 上行。软件不会自动发射，必须按住 PTT。", color = Pal.Muted, fontSize = 10.sp, lineHeight = 14.sp)
             }
             if (error.isNotBlank()) uk.hamdigital.ui.Text(error, color = Pal.Red, fontSize = 11.sp, maxLines = 3)
