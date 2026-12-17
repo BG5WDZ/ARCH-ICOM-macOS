@@ -3,7 +3,10 @@ package uk.hamdigital.core
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.SocketTimeoutException
 import java.net.URL
+import javax.net.ssl.SSLException
 
 /** A satellite entry with a current TLE and the usual amateur transponder frequencies. */
 data class SatelliteInfo(
@@ -85,18 +88,40 @@ object SatelliteCatalog {
     fun lastUpdated(): Long = prefs().getLong(KEY_UPDATED, 0L)
 
     suspend fun refresh(): Int = withContext(Dispatchers.IO) {
-        val connection = (URL(CELESTRAK).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 15_000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "ARCH-ICOM-Advanced satellite catalogue")
+        var lastError: Throwable? = null
+        // macOS system proxies can break Java's TLS handshake (observed with Clash). Try a direct connection first,
+        // then fall back to the JVM system-proxy route for networks that require a proxy.
+        for ((direct, connectMs, readMs) in listOf(Triple(true, 8_000, 20_000), Triple(false, 5_000, 12_000))) {
+            try {
+                val raw = fetch(CELESTRAK, direct, connectMs, readMs)
+                val count = save(raw)
+                if (count == 0) error("星历格式无有效卫星")
+                return@withContext count
+            } catch (error: Throwable) {
+                lastError = error
+            }
         }
+        val reason = when (val error = lastError) {
+            is SocketTimeoutException -> "连接 CelesTrak 超时"
+            is SSLException -> "TLS 握手失败"
+            else -> error?.message ?: "网络不可用"
+        }
+        throw IllegalStateException(reason, lastError)
+    }
+
+    private fun fetch(url: String, direct: Boolean, connectTimeoutMs: Int, readTimeoutMs: Int): String {
+        val target = URL(url)
+        val connection = (if (direct) target.openConnection(Proxy.NO_PROXY) else target.openConnection()) as HttpURLConnection
         try {
-            if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
-            val raw = connection.inputStream.bufferedReader().use { it.readText() }
-            val count = save(raw)
-            if (count == 0) error("星历格式无有效卫星")
-            count
+            connection.connectTimeout = connectTimeoutMs
+            connection.readTimeout = readTimeoutMs
+            connection.instanceFollowRedirects = true
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("User-Agent", "ARCH-ICOM-macOS satellite catalogue")
+            connection.setRequestProperty("Accept", "text/plain, */*")
+            val code = connection.responseCode
+            if (code !in 200..299) error("HTTP $code")
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } finally {
             connection.disconnect()
         }

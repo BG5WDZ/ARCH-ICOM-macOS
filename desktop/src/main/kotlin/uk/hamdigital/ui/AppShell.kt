@@ -112,7 +112,7 @@ private fun Sidebar(
         SidebarNavItem("通信日志", Icons.AutoMirrored.Filled.ListAlt, screen == Screen.Log) { vm.show(Screen.Log) }
         Spacer(Modifier.height(14.dp))
         NavLabel("高级功能")
-        val inAdvanced = screen == Screen.Functions || screen is Screen.ModePage || screen == Screen.Satellite
+        val inAdvanced = isAdvancedNavSelected(screen)
         SidebarNavItem("功能模式", Icons.Filled.Build, inAdvanced) { vm.show(Screen.Functions) }
         if (satelliteCapable) {
             SidebarNavItem("卫星通信", Icons.Filled.Public, screen == Screen.Satellite) { vm.show(Screen.Satellite) }
@@ -132,6 +132,9 @@ private fun Sidebar(
         }
     }
 }
+
+/** Sidebar selection rule: satellite is its own top-level item, not part of the Function Modes item. */
+internal fun isAdvancedNavSelected(screen: Screen): Boolean = screen == Screen.Functions || screen is Screen.ModePage
 
 @Composable
 private fun NavLabel(text: String) {
