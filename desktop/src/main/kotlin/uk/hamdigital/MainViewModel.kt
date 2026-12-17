@@ -16,15 +16,19 @@ import uk.hamdigital.core.RadioProfile
 import uk.hamdigital.core.RadioProfiles
 import uk.hamdigital.core.Settings
 import uk.hamdigital.core.SettingsStore
+import uk.hamdigital.core.Mode
 import uk.hamdigital.rig.Ic705
 
 sealed interface Screen {
     data object Connect : Screen
     data object Control : Screen
+    data object Functions : Screen
+    data class ModePage(val mode: Mode) : Screen
     data object SettingsPage : Screen
     data object Guide : Screen
     data object Log : Screen
     data object AudioChat : Screen
+    data object Satellite : Screen
 }
 
 /** Desktop replacement for the Android ViewModel: plain class with a Main-dispatcher CoroutineScope. */
@@ -106,9 +110,12 @@ class MainViewModel(private val store: SettingsStore, private val holdScreen: Bo
     fun back(): Boolean {
         when (screen.value) {
             Screen.Connect, Screen.Control -> return false
+            Screen.Functions -> screen.value = Screen.Control
+            is Screen.ModePage -> screen.value = Screen.Functions
             Screen.SettingsPage -> screen.value = if (Ic705.net) Screen.Control else Screen.Connect
             Screen.Guide, Screen.Log -> screen.value = Screen.SettingsPage
             Screen.AudioChat -> screen.value = Screen.Control
+            Screen.Satellite -> screen.value = Screen.Functions
         }
         return true
     }

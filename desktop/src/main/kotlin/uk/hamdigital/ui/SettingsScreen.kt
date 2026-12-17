@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
@@ -61,6 +63,7 @@ private val LOCATOR = Regex("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$")
 private const val CONNECTION = "connection"
 private const val STATION = "station"
 private const val AUDIO = "audio"
+private const val ADVANCED = "advanced"
 private const val DISPLAY = "display"
 private const val FIRMWARE = "firmware"
 private const val UPDATE = "update"
@@ -251,6 +254,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 SidebarNavItem("电台连接", Icons.Filled.Wifi, section == CONNECTION) { section = CONNECTION }
                 SidebarNavItem("我的台站", Icons.Filled.Person, section == STATION) { section = STATION }
                 SidebarNavItem("音频与发射", Icons.AutoMirrored.Filled.VolumeUp, section == AUDIO) { section = AUDIO }
+                SidebarNavItem("高级模式与数据", Icons.Filled.Build, section == ADVANCED) { section = ADVANCED }
                 Spacer(Modifier.height(12.dp))
                 SettingsNavLabel("显示与设备")
                 SidebarNavItem("显示与频谱", Icons.Filled.Palette, section == DISPLAY) { section = DISPLAY }
@@ -285,6 +289,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         CONNECTION -> "电台连接" to "电台地址、账号、端口与已保存的电台档案"
                         STATION -> "我的台站" to "本台呼号和 Maidenhead 网格定位"
                         AUDIO -> "音频与发射" to "本机麦克风选择、PTT 发射方式与发射音频电平"
+                        ADVANCED -> "高级模式与数据" to "FT8 中文国家显示、APRS SSID、WSPRnet 上传与报告功率"
                         DISPLAY -> "显示与频谱" to "频谱调色板、峰值保持、平滑与刷新率"
                         FIRMWARE -> "机型与固件" to "支持的 ICOM 机型范围、网关与固件兼容说明"
                         UPDATE -> "检查更新" to "macOS 更新方式与数据保留位置"
@@ -398,6 +403,7 @@ fun SettingsScreen(vm: MainViewModel) {
                                     if (loc.isBlank() || LOCATOR.matches(loc)) vm.updateSettings { old -> old.copy(locator = loc) }
                                 })
                                 AUDIO -> AudioSection(vm, s)
+                                ADVANCED -> AdvancedSection(vm, s)
                                 DISPLAY -> DisplaySection(vm, s)
                                 FIRMWARE -> FirmwareSection()
                                 UPDATE -> UpdateSection()
@@ -542,6 +548,33 @@ private fun AudioSection(vm: MainViewModel, s: uk.hamdigital.core.Settings) {
     OutlinedButton({ vm.updateSettings { it.copy(txOk = false) }; uk.hamdigital.core.TxControl.licensed = false }, Modifier.fillMaxWidth()) { uk.hamdigital.ui.Text("重新显示发射许可提示") }
     GroupTitle("说明")
     uk.hamdigital.ui.Text("macOS 版通过电台网络直连传输收发音频（Icom UDP）；Android 的后台常驻服务、悬浮 PTT 与外部硬件 PTT 不在此版本中。", color = Pal.Muted, fontSize = 11.sp, lineHeight = 16.sp)
+}
+
+@Composable
+private fun AdvancedSection(vm: MainViewModel, s: uk.hamdigital.core.Settings) {
+    GroupTitle("FT8 / FT4 / FT2")
+    ToggleRow("国家名称显示为中文", "解码列表中使用中文 DXCC 实体名；关闭后显示英文标准名称", s.ft8Chinese) { enabled ->
+        vm.updateSettings { it.copy(ft8Chinese = enabled) }
+    }
+    GroupTitle("APRS")
+    uk.hamdigital.ui.Text("本台 SSID（1–15）。APRS 信标使用设置中 Maidenhead 网格的中心位置。", color = Pal.Muted, fontSize = 11.sp)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        (1..15).forEach { n ->
+            FilterChip(s.aprsSsid == n, { vm.updateSettings { it.copy(aprsSsid = n) } }, { uk.hamdigital.ui.Text("-$n", fontSize = 11.sp) })
+        }
+    }
+    GroupTitle("WSPRnet")
+    ToggleRow("上传接收到的 WSPR 报告", "把每个时隙解码到的 WSPR 报告上传到 WSPRnet（wspr.live 数据库接口）", s.wsprUpload) { enabled ->
+        vm.updateSettings { it.copy(wsprUpload = enabled) }
+    }
+    uk.hamdigital.ui.Text("信标报告功率", color = Pal.Text, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(23, 27, 30, 33, 37, 40, 43, 47).forEach { dbm ->
+            FilterChip(s.wsprDbm == dbm, { vm.updateSettings { it.copy(wsprDbm = dbm) } }, { uk.hamdigital.ui.Text("$dbm dBm", fontSize = 11.sp) })
+        }
+    }
+    GroupTitle("桌面版保留特性")
+    uk.hamdigital.ui.Text("macOS 高级版在移植高级解码器的同时，保留 SDR 风格频谱/瀑布（配色、峰值保持、平滑、刷新率）与语音记录（自动分段录制、聊天式回放）。", color = Pal.Text2, fontSize = 12.sp, lineHeight = 17.sp)
 }
 
 @Composable

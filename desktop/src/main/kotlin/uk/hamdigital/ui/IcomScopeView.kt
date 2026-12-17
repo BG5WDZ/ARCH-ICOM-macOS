@@ -140,6 +140,7 @@ private fun ScopeHeader(
 @Composable
 fun IcomScopePanel(
     modifier: Modifier = Modifier,
+    showLabels: Boolean = true,
     showHeader: Boolean = true,
     spanText: String = "±25 kHz",
     speedText: String = "",

@@ -3,9 +3,9 @@
 package uk.hamdigital
 
 /** Version string shown in the UI (replaces Android's generated BuildConfig). */
-object BuildConfigInfo { const val VERSION = "1.2.22-macos" }
+object BuildConfigInfo { const val VERSION = "3.2.10-macos" }
 
 object BuildConfig {
     const val DEBUG = false
-    const val VERSION_NAME = "1.2.22-macos"
+    const val VERSION_NAME = "3.2.10-macos"
 }

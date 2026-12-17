@@ -95,6 +95,10 @@ fun ModeFrame(
 class RxState { var error by mutableStateOf<String?>(null); var running by mutableStateOf(false) } // what went wrong / capturing
 
 @Composable
+fun rememberRx(rate: Int, block: Int, choice: AudioChoice, monitorWifi: Boolean = true, keepInBackground: Boolean = false, sink: (ShortArray, Int) -> Unit): RxState =
+    rememberRx(rate, block, monitorWifi, keepInBackground, sink)
+
+@Composable
 fun rememberRx(rate: Int, block: Int, monitorWifi: Boolean = true, keepInBackground: Boolean = false, sink: (ShortArray, Int) -> Unit): RxState {
     val st = remember { RxState() }
     val audioOwner = remember { Any() }

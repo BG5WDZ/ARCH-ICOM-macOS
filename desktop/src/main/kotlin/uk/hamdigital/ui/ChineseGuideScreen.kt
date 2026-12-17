@@ -22,7 +22,7 @@ fun ChineseGuideScreen(onBack: () -> Unit) {
         title = "使用说明",
         onBack = onBack,
         showBack = false,
-        subtitle = "连接、频谱、发射与免责声明",
+        subtitle = "连接、频谱、高级解码、发射与免责声明",
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(
@@ -32,7 +32,7 @@ fun ChineseGuideScreen(onBack: () -> Unit) {
                 ArchCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp)) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Section("连接")
-                        Body("ARCH-ICOM 由手机直接连接 ICOM 电台，不使用 wfweb、wfview 或任何中转服务器。\n\n" +
+                        Body("ARCH-ICOM 由 Mac 直接连接 ICOM 电台，不使用 wfweb、wfview 或任何中转服务器。\n\n" +
                             "1. 带 LAN/WiFi 的机型直接接入网络；无内置 LAN 的 USB 机型通过 RS-BA1 Server PC 或 ARCH 树莓派网关接入。\n" +
                             "2. 确认控制、串口、音频三个 UDP 端口。默认是 50001 / 50002 / 50003。\n" +
                             "3. 在登录页填写电台地址、用户名和密码。地址可以是 IP 或域名。\n" +
@@ -42,23 +42,33 @@ fun ChineseGuideScreen(onBack: () -> Unit) {
                         Body("设置页可以保存多台 ICOM 电台的名称、地址、账号和端口。选择“使用”后返回登录页，信息会自动填入。登录成功后地址、用户名和密码会保存在本机，升级或重新登录不会要求重复输入。")
 
                         Section("频谱和音频")
-                        Body("连接成功后，音频和频谱来自当前电台的网络数据流。频谱中的蓝色为弱信号，黄色为中等信号，红色为强信号。\n\n" +
-                            "点击或拖动频谱可以选择工作频率；频谱带宽、速度和刷新率可在主界面或设置中调整。")
+                        Body("连接成功后，音频和频谱来自当前电台的网络数据流。macOS 高级版保留 SDR 风格频谱/瀑布：平滑轨迹、渐变填充、峰值保持、相对 dB 网格、4 套配色与刷新率设置。\n\n" +
+                            "点击或拖动频谱可以选择工作频率；频谱带宽、速度和刷新率可在主界面或设置中调整。接收音频可通过本机输出播放。")
+
+                        Section("语音记录")
+                        Body("保留桌面版语音记录功能：自动录制电台接收音频，按语音/静音分段保存为 16 kHz 单声道 WAV，并用类似微信语音的聊天界面展示；左键播放/停止，右键删除，顶部可关闭自动录制。录音只保存在本机数据目录。")
+
+                        Section("高级模式（解码与数字语音）")
+                        Body("侧栏「高级功能」或控制台右上角「功能」进入模式页：\n\n" +
+                            "• 数据通信：FT8 / FT4 / FT2、WSPR、JS8Call、JTTY、RTTY、PSK31、Olivia、CW、APRS / AX.25、FreeDATA。\n" +
+                            "• 图像与语音：SSTV 收发、WEFAX 天气传真、D-STAR / DV 与 FreeDV（RADE、700D、700E、1600）。\n" +
+                            "• 卫星通信：支持卫星双频的上游机型可使用业余卫星页，按 TLE 预测过境并计算 2m/70cm 多普勒。\n\n" +
+                            "高级模式使用随应用打包的原生解码器（ft8_lib、wsprd、fldigi、JS8Call、JTTY、codec2、Dire Wolf、RADE/Opus 等）。首次发射前仍需确认发射许可；FT8/WSPR/JS8 等时隙模式要求 Mac 系统时钟准确。APRS 信标使用设置中 Maidenhead 网格的中心位置，不读取 GPS。")
 
                         Section("发射")
-                        Body("主界面提供按住式 PTT，可在设置中启用系统悬浮 PTT。发射前必须确认天线或假负载、功率和 SWR，并保持电台本机可控。\n\n" +
-                            "App 内置发射看门狗和断链保护，但不能替代电台侧的超时与硬件保护。")
+                        Body("主界面与数字语音页提供按住/点按式 PTT；macOS 版不包含 Android 的悬浮 PTT、系统级外部硬件按键 PTT 与后台常驻服务。发射前必须确认天线或假负载、功率和 SWR，并保持电台本机可控。\n\n" +
+                            "应用内置发射看门狗、断链保护和 PTT 锁，但不能替代电台侧的 TX Time-out Timer 与硬件保护。")
 
                         Section("标准控制范围")
-                        Body("频率、模式、滤波器、增益、静噪、功率、前置放大、衰减、AGC、NB、NR、VFO A/B、频谱、音频、PTT、频道、日志和在线更新均通过 ICOM 标准 USB / RS-BA1 与 CI-V 接口工作。\n\n" +
-                            "本版本不包含手机端 SDR/DSP 数字语音或数据模式解码，也不依赖云端或第三方控制服务器。")
+                        Body("频率、模式、滤波器、增益、静噪、功率、前置放大、衰减、AGC、NB、NR、VFO A/B、频谱、音频、PTT、频道、日志和高级解码器均通过 ICOM 网络 / RS-BA1 与 CI-V 接口工作。\n\n" +
+                            "macOS 版通过电台网络直连传输收发音频；Android 的 USB OTG 串口 CI-V 与系统级语音通话控制不在此版本中。")
 
-                        Section("原版与改版 1.40")
-                        Body("基础连接、音频、频率、模式、PTT、频谱、频道和日志使用标准 RS-BA1 和 CI-V，支持 16 个 ICOM 机型连接档案；无内置 LAN 的机型使用 RS-BA1 Server 网关。\n\n" +
-                            "改版固件的专有扩展不会在纯标准基线中调用；后续固件适配完成后会以独立版本加入。")
+                        Section("版本与来源")
+                        Body("macOS 高级版基于上游 ARCH-ICOM advanced 分支（3.2.x）的解码与数字模式能力，并保留原 macOS 版的 SDR 频谱、语音记录、桌面布局与 GPL-3.0 合规文件。\n\n" +
+                            "支持 16 个 ICOM 机型连接档案；无内置 LAN 的机型使用 RS-BA1 Server 网关。")
 
                         Section("在线更新")
-                        Body("设置或登录页可以检查更新。更新清单和 APK 均通过 HTTPS、版本号、大小、SHA-256、包名和签名校验。")
+                        Body("macOS 版当前通过 GitHub Releases 下载新的 .app 包进行更新；电台档案、呼号、日志与语音记录保存在 ~/Library/Application Support/ARCH-ICOM/，替换应用不会清除。")
 
                         Section("免责声明与责任限制")
                         Body("本软件按“现状”和“现有可用”状态提供，不附带任何明示或默示担保。作者、贡献者和分发者不保证软件、设备、网络、音频、频谱、PTT、更新或控制命令在任何情况下正常工作。\n\n" +

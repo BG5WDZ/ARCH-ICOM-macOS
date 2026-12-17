@@ -1,15 +1,14 @@
 # ARCH-ICOM macOS 版（Apple Silicon / arm64）
 
-本仓库是 [bg2ga/ARCH-ICOM](https://github.com/bg2ga/ARCH-ICOM) **main 分支（基础版 v1.2.22 / versionCode 34）** 的 macOS 桌面移植版（修改声明见 [NOTICE.md](NOTICE.md)）。
+本仓库是 [bg2ga/ARCH-ICOM](https://github.com/bg2ga/ARCH-ICOM) **advanced 分支（高级版 v3.2.10）** 的 macOS 桌面移植版（修改声明见 [NOTICE.md](NOTICE.md)），同时保留 macOS 版已有的 SDR 风格频谱/瀑布与语音记录功能。
 原项目是 Android（Kotlin + Jetpack Compose）应用；本移植使用 **Compose Multiplatform Desktop 1.13.0 + Kotlin/JVM 17**
-复用原有 UI 与 Icom LAN/UDP 协议层，在 macOS 上原生运行（无 Android 模拟器、无原生 C/C++ 引擎，基础版本身没有数字模式）。
+复用原有 UI 与 Icom LAN/UDP 协议层，并在 Apple Silicon 上通过 CMake + Apple clang 编译高级版全部原生 C/C++ 解码器（arm64 dylib），在 macOS 上原生运行。
 
-> 说明：`advanced` 分支（含 FT8/WSPR/JS8/CW/SSTV/FreeDV 等 C/C++ 解码引擎）不在此次移植范围内，
-> 可在本桌面工程基础上继续添加 `cpp/` 原生库与对应页面。
+当前工作分支为 `advanced`；已包含 FT8 / FT4 / FT2、WSPR、JS8Call、JTTY、RTTY、PSK31 / 63 / 125、Olivia、CW、SSTV、WEFAX、APRS / AX.25、FreeDATA、D-STAR / DV、FreeDV（RADE、700D、700E、1600）与业余卫星跟踪。
 
 ## 运行
 
-- 从源码运行（需要 JDK 17）：
+- 从源码运行（需要 JDK 17、CMake 3.22+ 与 Xcode Command Line Tools；Gradle 会自动编译原生解码器）：
 
   ```bash
   ./gradlew :desktop:run
@@ -54,13 +53,14 @@
 ## 桌面界面布局
 
 - 持久 macOS 风格侧栏（`ui/AppShell.kt`）：Orbitron 字标、电台状态卡（连接状态/机型/延迟）、分组导航
-  （控制台、语音记录 + 未听角标、通信日志、设置、使用说明、连接电台）、呼号/网格/版本页脚。
+  （控制台、语音记录 + 未听角标、通信日志、高级功能、卫星通信、设置、使用说明、连接电台）、呼号/网格/版本页脚。
 - 每页统一桌面页头（`ui/ModeFrame.kt`）：标题、机器徽章、副标题与右侧状态/操作；不再显示手机式返回箭头。
 - 连接页双栏：左栏为已保存电台列表、连接状态与安全连接提示；右栏为设备型号/网关 COM 与登录信息卡片。
 - 控制台双栏仪表盘：左主栏为频谱瀑布主卡、VFO A/B 并排卡片、信号与电平、发射控制、波段预设；
   右侧 360dp 控制轨为功能控制 4 列网格与信道存储（2 列，左键切换 / 右键删除）。
-- 设置双栏：左侧分类导航（电台连接/我的台站/音频与发射/显示与频谱/机型与固件/检查更新/关于与免责声明，
+- 设置双栏：左侧分类导航（电台连接/我的台站/音频与发射/高级模式与数据/显示与频谱/机型与固件/检查更新/关于与免责声明，
   以及通联日志快捷入口与退出登录）；右侧内容区最大 760dp 独立滚动。
+- 高级功能页：`ui/AppScreens.kt` 中的 `FunctionsScreen` 以桌面网格列出全部数据通信、图像与语音模式；各模式页共用桌面 `ModeFrame`、`RigBar` 与 SDR 瀑布。
 - 语音记录为居中 860dp 聊天列（顶部自动录制开关与统计卡片）；通信日志居中 1000dp（搜索/波段/模式筛选卡 + 列表卡）；
   使用说明居中 820dp 阅读栏。
 - 默认窗口 1360×880，最小 1100×700；侧栏切页不会被连接轮询拉回，仅在登录/断开状态变化时自动切换页面。
@@ -74,6 +74,11 @@
 - 音频：**通过电台网络协议的 WiFi/网络音频收发**（Icom UDP，原样保留 `IcomNet`/`IcomAudioUdp` 逻辑）；
   本机播放接收音频、本机麦克风采集用于语音发射（`VoiceTx`/`Transmitter`）已改用 JavaSound（`javax.sound.sampled`）实现。
 - 设置：电台连接、我的台站、音频与发射（PTT 方式、发射电平、发射许可确认）、显示与频谱、机型与固件、关于/免责声明。
+- 高级模式（自上游 advanced 3.2.10 移植）：
+  - 数据通信：FT8 / FT4 / FT2（ft8_lib，自动通联与日志）、WSPR（wsprd、信标、WSPRnet 上传）、JS8Call、JTTY、RTTY / PSK31 / 63 / 125 / Olivia（fldigi）、CW 解码与电台键控、APRS / AX.25（Dire Wolf）、FreeDATA。
+  - 图像与语音：SSTV 收发（Robot36 / SSTV Encoder 2）、WEFAX 天气传真（fldigi）、D-STAR / DV 中继、FreeDV（codec2 700D/700E/1600 与 RADE V1 + Opus FARGAN 神经声码器）。
+  - 卫星：业余卫星 TLE 星历、过境预测、多普勒上下行频率计算与 rotctld 云台控制（`predict4java`）。
+  - 高级版设置项：FT8 中文国家名、APRS SSID、WSPRnet 上传与报告功率。
 - 通信日志：ADIF 记录查看/新增/编辑/删除；导出与导入改为 macOS 文件选择框（`JFileChooser`）。
 - 使用指南页、PTT 锁定与发射安全看门狗（与原版一致）。
 - 信道存储：左键点击切换已保存信道，**右键点击可删除**（带确认对话框）；macOS 版新增。
@@ -131,6 +136,10 @@
 - `ui/WaterfallImage.kt`：用 Skia `Bitmap` + Compose `ImageBitmap` 替代 `android.graphics.Bitmap` 绘制瀑布。
 - `ui/InlinePtt.kt`：从原 `FloatingPttButton.kt` 提取内嵌 PTT 按钮并去掉 Android 专属依赖。
 - `ui/Theme.kt`：`Orbitron` 字体改为从打包资源 `font/orbitron.ttf` 加载（Compose Desktop `LoadedFont`）。
+- `desktop/src/main/cpp/`：高级版全套原生 C/C++ 解码器与 JNI 桥；`desktop/build.gradle.kts` 的 `buildNativeMac` 任务用 CMake 生成 `libhamdigital.dylib` 与 `libhamrade.dylib` 并打入 JAR，`engine/NativeLib.kt` 在启动时解包加载。
+- `java/om/sstvencoder/`、`java/xdsopl/robot36/`：SSTV 编解码器；`java/android/graphics/` 是仅覆盖这些编解码器所需 API 的 AWT 兼容层（不是完整 Android 实现）。
+- 高级模式核心：`core/Modes.kt`、`core/SlotAudio.kt`、`core/SlotDecoder.kt`、`core/FtQso.kt`、`core/Wspr*.kt`、`core/Js8*.kt`、`core/Jtty.kt`、`core/Aprs.kt`、`core/FreeDv.kt`、`core/FreeData.kt`、`core/SstvRx.kt`、`core/SstvTx.kt`、`core/Wefax.kt`、`core/SatelliteCatalog.kt`、`rig/DigitalVoice.kt`。
+- 桌面适配：去掉了 Android `Context`/权限/`AudioRecord`/`AudioTrack`/`Bitmap`/`Intent` 调用；APRS 与卫星定位使用设置中的 Maidenhead 网格中心，文件选择改用 `JFileChooser`，FreeDV/D-STAR 语音改用 JavaSound。
 - `Main.kt` / `MainViewModel.kt`：桌面入口（`application { Window(...) }`）与纯 Kotlin `MainViewModel`。
 
 ## 开发调试
@@ -138,7 +147,7 @@
 - 启动时可通过环境变量指定初始页面（仅用于本机验证）：
 
   ```bash
-  ARCH_ICOM_START=settings ./gradlew :desktop:run   # 也可 control / log / guide
+  ARCH_ICOM_START=settings ./gradlew :desktop:run   # 也可 control / functions / ft8 / wspr / js8 / cw / sstv / wefax / aprs / freedv / satellite / log / guide / audiochat
   ```
 
 - 单元测试：
@@ -147,9 +156,9 @@
   ./gradlew :desktop:test
   ```
 
-  已移植原项目的 21 个测试类（含 Java 测试 `IcomScopeAssemblerTest`）并新增 `PlatformPersistenceTest`、`DesktopAudioTest`，
-  共 **98** 个测试全部通过（覆盖 CI-V 编解码、协议包解析、频谱装配、网关音频装配、网络路由/保活判定、
-  日志、设置/档案/加密存储持久化等）。
+  已移植原项目与高级版的测试并新增 `PlatformPersistenceTest`、`DesktopAudioTest`、`NativeDecodersSmokeTest`，
+  共 **114** 个测试全部通过（覆盖 CI-V 编解码、协议包解析、频谱装配、网关音频装配、网络路由/保活判定、
+  日志、设置/档案/加密存储持久化、DXCC 中文化、APRS、卫星预测、音频聊天以及两套 arm64 原生解码库的实际加载与编解码冒烟测试等）。
 
 ## 频谱样式（macOS 版新增）
 
@@ -187,7 +196,8 @@
 
 **已验证**
 
-- `./gradlew :desktop:test`：98 个测试全部通过。
+- `./gradlew :desktop:test`：114 个测试全部通过。
+- `NativeDecodersSmokeTest` 在 macOS arm64 上实际加载 `libhamdigital.dylib` 与 `libhamrade.dylib`，完成 FT8 编码→解码往返、WSPR/JS8/JTTY/RTTY/APRS 合成、codec2 FreeDV、FreeDATA、RADE 与 WEFAX 调用。
 - `./gradlew :desktop:run` 启动：连接页、设置页、控制台（未连接状态）均正常渲染，无异常日志；JavaSound 打开输出设备
   （48000 Hz）成功；关闭窗口能正常退出。
 - `ARCH-ICOM.app`（arm64）打包成功并可独立启动（字体、资源、运行库齐全）。
@@ -198,6 +208,8 @@
 - 没有真实 IC-705 / IC-7300MK2 / IC-9700 / RS-BA1 网关，因此**未做与真实电台的联机收发**；
   网络协议、UI 控制命令编码和状态机沿用原版代码，仅做了单元测试与逻辑审查。
 - 未在真实无线电台上验证网络音频收发与语音 PTT 的实际听感（音频链路代码路径与 Android 网络模式一致）。
+- 高级解码器已完成原生库加载与基础编解码冒烟测试，但未在真实无线电信号下逐模式验收 FT8/WSPR/JS8/JTTY/RTTY/PSK/Olivia/CW/SSTV/WEFAX/APRS/FreeDATA/FreeDV/D-STAR 的通联效果。
+- macOS 版使用 Maidenhead 网格中心作为 APRS/卫星位置，未集成 macOS CoreLocation 实时定位；未提供 Android 的 USB 串口 CI-V、后台常驻/悬浮 PTT 与外部硬件按键 PTT。
 - 未验证与 IC-9700 双接收 / 卫星模式等机型的实机交互。
 
 ## 许可

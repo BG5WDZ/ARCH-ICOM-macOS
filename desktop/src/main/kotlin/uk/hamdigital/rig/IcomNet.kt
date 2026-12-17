@@ -72,6 +72,12 @@ internal fun chooseNetworkRoute(local: Boolean, onVpn: Boolean, hasWifi: Boolean
         else -> NetworkRoutePreference.DEFAULT
     }
 
+internal fun routeDisplayNameFor(gateway: Boolean, route: String): String =
+    if (gateway) "RS-BA1 网关 · $route" else "直连 · $route"
+
+internal fun audioSourceLabelFor(modelName: String, gateway: Boolean, route: String): String =
+    "$modelName · ${routeDisplayNameFor(gateway, route)}"
+
 internal fun usableDetectedCivAddress(known: Boolean, address: Int): Boolean =
     known && address in 1..0xFE
 
@@ -977,6 +983,10 @@ object IcomNet {
 
     /** Soft power off over CI-V, then close the remote session so it cannot reconnect. */
     fun isGatewayConnection(): Boolean = target?.gatewayMode == true
+
+    fun routeDisplayName(): String = routeDisplayNameFor(isGatewayConnection(), routeName())
+
+    fun audioSourceLabel(): String = audioSourceLabelFor(Ic705.model.value.displayName, isGatewayConnection(), routeName())
 
     fun powerOff() {
         // Reached only from the explicit radio power button and its confirmation

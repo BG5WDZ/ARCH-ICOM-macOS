@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import uk.hamdigital.MainViewModel
 import uk.hamdigital.Screen
+import uk.hamdigital.BuildConfigInfo
 import uk.hamdigital.core.AudioChat
 import uk.hamdigital.core.Settings
 import uk.hamdigital.rig.Ic705
@@ -52,7 +55,7 @@ fun AppShell(vm: MainViewModel, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF090C12), Pal.Bg, Color(0xFF05070B))))) {
         Box(Modifier.fillMaxWidth().height(220.dp).background(Brush.verticalGradient(listOf(Pal.Accent.copy(alpha = 0.06f), Color.Transparent))))
         Row(Modifier.fillMaxSize()) {
-            Sidebar(vm, screen, settings, model.displayName, connected, loggedIn, latency, unplayed)
+            Sidebar(vm, screen, settings, model.displayName, connected, loggedIn, latency, unplayed, model.satelliteCapable)
             Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.07f)))
             Box(Modifier.weight(1f).fillMaxHeight()) { content() }
         }
@@ -69,6 +72,7 @@ private fun Sidebar(
     loggedIn: Boolean,
     latency: Long,
     unplayed: Int,
+    satelliteCapable: Boolean,
 ) {
     Column(
         Modifier.width(216.dp).fillMaxHeight().background(Color(0xFF0A0D14)).padding(horizontal = 14.dp, vertical = 20.dp),
@@ -107,6 +111,13 @@ private fun Sidebar(
         SidebarNavItem("语音记录", Icons.Filled.GraphicEq, screen == Screen.AudioChat, badge = if (unplayed > 0) unplayed.toString() else null) { vm.show(Screen.AudioChat) }
         SidebarNavItem("通信日志", Icons.AutoMirrored.Filled.ListAlt, screen == Screen.Log) { vm.show(Screen.Log) }
         Spacer(Modifier.height(14.dp))
+        NavLabel("高级功能")
+        val inAdvanced = screen == Screen.Functions || screen is Screen.ModePage || screen == Screen.Satellite
+        SidebarNavItem("功能模式", Icons.Filled.Build, inAdvanced) { vm.show(Screen.Functions) }
+        if (satelliteCapable) {
+            SidebarNavItem("卫星通信", Icons.Filled.Public, screen == Screen.Satellite) { vm.show(Screen.Satellite) }
+        }
+        Spacer(Modifier.height(14.dp))
         NavLabel("系统")
         SidebarNavItem("设置", Icons.Filled.Settings, screen == Screen.SettingsPage) { vm.show(Screen.SettingsPage) }
         SidebarNavItem("使用说明", Icons.AutoMirrored.Filled.MenuBook, screen == Screen.Guide) { vm.show(Screen.Guide) }
@@ -117,7 +128,7 @@ private fun Sidebar(
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
         Column(Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp)) {
             uk.hamdigital.ui.Text(if (settings.callsign.isNotBlank()) settings.callsign else "未设置呼号", color = Pal.Text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            uk.hamdigital.ui.Text(listOfNotNull(settings.locator.ifBlank { null }, "v1.2.22", "GPL-3.0").joinToString("  ·  "), color = Pal.Dim, fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+            uk.hamdigital.ui.Text(listOfNotNull(settings.locator.ifBlank { null }, "v${BuildConfigInfo.VERSION}", "GPL-3.0").joinToString("  ·  "), color = Pal.Dim, fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
         }
     }
 }

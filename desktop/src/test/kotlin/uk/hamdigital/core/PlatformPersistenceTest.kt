@@ -32,6 +32,10 @@ class PlatformPersistenceTest {
                 locator = "pn11aa",
                 rigModel = RigModels.IC705.id,
                 scopeRefreshFps = 20,
+                ft8Chinese = false,
+                aprsSsid = 12,
+                wsprUpload = true,
+                wsprDbm = 33,
                 wifiIp = " 192.168.1.50 ",
                 wifiUser = "user1",
             )
@@ -43,6 +47,10 @@ class PlatformPersistenceTest {
         assertEquals("PN11aa", reloaded.flow.value.locator)
         assertEquals(RigModels.IC705.id, reloaded.flow.value.rigModel)
         assertEquals(20, reloaded.flow.value.scopeRefreshFps)
+        assertEquals(false, reloaded.flow.value.ft8Chinese)
+        assertEquals(12, reloaded.flow.value.aprsSsid)
+        assertEquals(true, reloaded.flow.value.wsprUpload)
+        assertEquals(33, reloaded.flow.value.wsprDbm)
         assertEquals("192.168.1.50", reloaded.flow.value.wifiIp)
         assertEquals("user1", reloaded.flow.value.wifiUser)
     }

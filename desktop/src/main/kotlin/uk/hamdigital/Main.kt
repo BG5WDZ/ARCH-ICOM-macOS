@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.delay
 import java.awt.Dimension
 import uk.hamdigital.audio.AudioIn
 import uk.hamdigital.audio.AudioOut
@@ -15,6 +16,7 @@ import uk.hamdigital.audio.Transmitter
 import uk.hamdigital.core.AppEnv
 import uk.hamdigital.core.Cty
 import uk.hamdigital.core.Logbook
+import uk.hamdigital.core.Mode
 import uk.hamdigital.core.PttLock
 import uk.hamdigital.core.SettingsStore
 import uk.hamdigital.core.TxControl
@@ -39,6 +41,19 @@ fun main() {
     when (startScreen) {
         "settings" -> vm.show(Screen.SettingsPage)
         "control" -> vm.show(Screen.Control)
+        "functions", "advanced" -> vm.show(Screen.Functions)
+        "ft8" -> vm.show(Screen.ModePage(Mode.FT8))
+        "wspr" -> vm.show(Screen.ModePage(Mode.WSPR))
+        "js8" -> vm.show(Screen.ModePage(Mode.JS8))
+        "jtty" -> vm.show(Screen.ModePage(Mode.JTTY))
+        "cw" -> vm.show(Screen.ModePage(Mode.CW))
+        "sstv" -> vm.show(Screen.ModePage(Mode.SSTV))
+        "wefax" -> vm.show(Screen.ModePage(Mode.WEFAX))
+        "aprs" -> vm.show(Screen.ModePage(Mode.APRS))
+        "freedv" -> vm.show(Screen.ModePage(Mode.FREEDV))
+        "freedata" -> vm.show(Screen.ModePage(Mode.FREEDATA))
+        "dst" -> vm.show(Screen.ModePage(Mode.DSTAR))
+        "satellite" -> vm.show(Screen.Satellite)
         "log" -> vm.show(Screen.Log)
         "guide" -> vm.show(Screen.Guide)
         "audiochat" -> vm.show(Screen.AudioChat)
@@ -113,8 +128,10 @@ fun main() {
                 // Stop transmitting, log out of the radio session and release audio before exiting.
                 runCatching { PttLock.lock() }
                 runCatching { uk.hamdigital.audio.VoiceTx.stop() }
+                runCatching { uk.hamdigital.core.FreeDv.close() }
                 runCatching { Transmitter.halt() }
                 runCatching { TxControl.stopAll() }
+                runCatching { uk.hamdigital.rig.SatellitePttGuard.clear() }
                 runCatching { IcomNet.forceUnkey() }
                 runCatching { Ic705.ptt(false) }
                 runCatching { IcomNet.disconnect() }
@@ -132,6 +149,28 @@ fun main() {
             LaunchedEffect(Unit) {
                 window.minimumSize = Dimension(1100, 700)
                 window.setLocationRelativeTo(null)
+                if (System.getenv("ARCH_ICOM_SMOKE_PAGES") == "1") {
+                    val pages = listOf(
+                        Screen.Connect, Screen.Control,
+                        Screen.Functions, Screen.ModePage(Mode.FT8), Screen.ModePage(Mode.WSPR), Screen.ModePage(Mode.JS8),
+                        Screen.ModePage(Mode.JTTY), Screen.ModePage(Mode.CW), Screen.ModePage(Mode.SSTV), Screen.ModePage(Mode.WEFAX),
+                        Screen.ModePage(Mode.APRS), Screen.ModePage(Mode.FREEDV), Screen.ModePage(Mode.FREEDATA), Screen.ModePage(Mode.DSTAR),
+                        Screen.Satellite, Screen.SettingsPage, Screen.AudioChat, Screen.Log, Screen.Guide,
+                    )
+                    for (page in pages) {
+                        vm.show(page)
+                        delay(900)
+                        println("ARCH_ICOM_SMOKE_OK $page")
+                    }
+                    println("ARCH_ICOM_SMOKE_DONE")
+                    runCatching { uk.hamdigital.core.FreeDv.close() }
+                    runCatching { uk.hamdigital.rig.SatellitePttGuard.clear() }
+                    runCatching { uk.hamdigital.core.AudioChat.flush() }
+                    runCatching { AudioIn.shutdown() }
+                    runCatching { AudioOut.close() }
+                    vm.close()
+                    exitApplication()
+                }
             }
             HamDigitalTheme {
                 AppScreens(vm)

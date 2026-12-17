@@ -37,6 +37,8 @@ data class Settings(
     val scopePeakHold: Boolean = true,
     val scopeSmoothing: Int = 2,
     val audioChatEnabled: Boolean = true,
+    val ft8Chinese: Boolean = true,
+    val aprsSsid: Int = 7,
     val savedChannels: String = "",
     val floatingPtt: Boolean = false,
     val bandMemory: String = "",
@@ -91,6 +93,8 @@ class SettingsStore(prefs: DesktopPreferences = DesktopPreferences(AppEnv.file("
         scopePeakHold = prefs.getBoolean("scope_peak_hold", true),
         scopeSmoothing = prefs.getInt("scope_smoothing", 2).coerceIn(0, 3),
         audioChatEnabled = prefs.getBoolean("audio_chat_enabled", true),
+        ft8Chinese = prefs.getBoolean("ft8_chinese", true),
+        aprsSsid = prefs.getInt("aprs_ssid", 7).coerceIn(1, 15),
         savedChannels = prefs.getString("saved_channels") ?: "",
         floatingPtt = prefs.getBoolean("floating_ptt", false),
         bandMemory = prefs.getString("band_memory") ?: "",
@@ -137,6 +141,8 @@ class SettingsStore(prefs: DesktopPreferences = DesktopPreferences(AppEnv.file("
             .putBoolean("scope_peak_hold", s.scopePeakHold)
             .putInt("scope_smoothing", s.scopeSmoothing.coerceIn(0, 3))
             .putBoolean("audio_chat_enabled", s.audioChatEnabled)
+            .putBoolean("ft8_chinese", s.ft8Chinese)
+            .putInt("aprs_ssid", s.aprsSsid.coerceIn(1, 15))
             .putString("saved_channels", s.savedChannels)
             .putBoolean("floating_ptt", s.floatingPtt)
             .putString("band_memory", s.bandMemory)

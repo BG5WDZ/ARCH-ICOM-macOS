@@ -442,6 +442,7 @@ fun ControlScreen(vm: MainViewModel) {
             }
             uk.hamdigital.ui.Text("UTC $utcClock", color = Pal.Amber, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
             uk.hamdigital.ui.Text("BJC $bjcClock", color = Pal.Red, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+            ArchNavAction("功能") { vm.show(Screen.Functions) }
             ArchPressable(onClick = { if (connected) powerOffAsk = true else vm.show(Screen.Connect) }, modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.size(34.dp).clip(CircleShape).background(powerColor.copy(alpha = 0.16f)).border(1.dp, powerColor.copy(alpha = 0.30f), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.PowerSettingsNew, if (connected) "软关机" else "软开机", tint = powerColor, modifier = Modifier.size(18.dp))
@@ -719,6 +720,40 @@ private fun StepPickerDialog(current: Int, onChoose: (Int) -> Unit, onDismiss: (
 }
 
 private fun stepLabel(hz: Int): String = STEP_OPTIONS.firstOrNull { it.first == hz }?.second ?: "$hz Hz"
+
+@Composable
+internal fun FrequencyEntryDialog(
+    vfo: Int,
+    currentHz: Long,
+    currentMode: String,
+    value: String,
+    selectedMode: MainModeChoice?,
+    error: String,
+    enabled: Boolean,
+    includeDigitalVoice: Boolean = true,
+    showModes: Boolean = true,
+    onKey: (String) -> Unit,
+    onMode: (MainModeChoice) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FrequencyEntryDialog(
+        vfo = vfo,
+        currentHz = currentHz,
+        currentMode = currentMode,
+        model = Ic705.model.value,
+        modes = MAIN_MODES,
+        value = value,
+        selectedMode = selectedMode,
+        error = error,
+        enabled = enabled,
+        showModes = showModes,
+        onKey = onKey,
+        onMode = onMode,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
+}
 
 @Composable
 internal fun FrequencyEntryDialog(
