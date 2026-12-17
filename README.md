@@ -76,7 +76,7 @@
 - 设置：电台连接、我的台站、音频与发射（PTT 方式、发射电平、发射许可确认）、显示与频谱、机型与固件、关于/免责声明。
 - 高级模式（自上游 advanced 3.2.10 移植）：
   - 数据通信：FT8 / FT4 / FT2（ft8_lib，自动通联与日志）、WSPR（wsprd、信标、WSPRnet 上传）、JS8Call、JTTY、RTTY / PSK31 / 63 / 125 / Olivia（fldigi）、CW 解码与电台键控、APRS / AX.25（Dire Wolf）、FreeDATA。
-  - 图像与语音：SSTV 收发（Robot36 / SSTV Encoder 2）、WEFAX 天气传真（fldigi）、D-STAR / DV 中继、FreeDV（codec2 700D/700E/1600 与 RADE V1 + Opus FARGAN 神经声码器）。
+  - 图像与语音：SSTV 收发（Robot36 / SSTV Encoder 2）、WEFAX 天气传真（fldigi）、D-STAR / DV 数字语音、FreeDV（codec2 700D/700E/1600 与 RADE V1 + Opus FARGAN 神经声码器）。
   - 卫星：业余卫星 TLE 星历、过境预测、多普勒上下行频率计算与 rotctld 云台控制（`predict4java`）。
   - 高级版设置项：FT8 中文国家名、APRS SSID、WSPRnet 上传与报告功率。
 - 通信日志：ADIF 记录查看/新增/编辑/删除；导出与导入改为 macOS 文件选择框（`JFileChooser`）。
