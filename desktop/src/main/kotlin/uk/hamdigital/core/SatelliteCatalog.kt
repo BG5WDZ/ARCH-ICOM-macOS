@@ -18,7 +18,10 @@ data class SatelliteInfo(
     val uplinkHz: Long,
     val linearTransponder: Boolean = false,
     val uplinkToneTenths: Int = 0,
-)
+) {
+    /** Whether transponder frequencies are known for automatic Doppler tuning. */
+    val hasFrequencies: Boolean get() = downlinkHz > 0L && uplinkHz > 0L
+}
 
 /** Curated amateur-satellite catalogue, with CelesTrak fallback TLEs bundled in the app. */
 object SatelliteCatalog {
@@ -73,16 +76,30 @@ object SatelliteCatalog {
     )
 
     private fun prefs() = PrefsStore.get(PREFS)
+    private val defaultOrder: Map<String, Int> = defaults.withIndex().associate { it.value.catalogNumber to it.index }
 
     fun load(): List<SatelliteInfo> {
         val p = prefs()
         val raw = p.getString(KEY_TLE, "").orEmpty()
-        if (raw.isBlank()) return defaults
         val parsed = parse(raw)
-        return defaults.map { base ->
-            val fresh = parsed[base.catalogNumber] ?: return@map base
-            base.copy(name = fresh.first.ifBlank { base.name }, line1 = fresh.second, line2 = fresh.third)
+        if (parsed.isEmpty()) return defaults
+
+        val refreshed = parsed.mapNotNull { (id, tle) ->
+            val base = defaults.firstOrNull { it.catalogNumber == id }
+            val name = tle.first.ifBlank { base?.name.orEmpty() }
+            if (name.isBlank()) return@mapNotNull null
+            if (base != null) {
+                base.copy(name = name, line1 = tle.second, line2 = tle.third)
+            } else {
+                SatelliteInfo(name, id, tle.second, tle.third, 0L, 0L)
+            }
         }
+        // Keep the curated defaults as a fallback if CelesTrak's amateur group does not currently list one.
+        val missingDefaults = defaults.filter { it.catalogNumber !in parsed.keys }
+        return (refreshed + missingDefaults).sortedWith(
+            compareBy<SatelliteInfo> { defaultOrder[it.catalogNumber] ?: Int.MAX_VALUE }
+                .thenBy { it.name.lowercase() }
+        )
     }
 
     fun lastUpdated(): Long = prefs().getLong(KEY_UPDATED, 0L)
@@ -130,9 +147,8 @@ object SatelliteCatalog {
     fun save(raw: String): Int {
         val parsed = parse(raw)
         if (parsed.isEmpty()) return 0
-        val known = parsed.keys.count { id -> defaults.any { it.catalogNumber == id } }
         prefs().edit().putString(KEY_TLE, raw).putLong(KEY_UPDATED, System.currentTimeMillis()).apply()
-        return known
+        return parsed.size
     }
 
     private fun parse(raw: String): Map<String, Triple<String, String, String>> {

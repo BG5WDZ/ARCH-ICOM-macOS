@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -58,9 +61,12 @@ fun SatelliteScreen(vm: MainViewModel) {
     var catalog by remember { mutableStateOf(SatelliteCatalog.load()) }
     var selectedId by rememberSaveable { mutableStateOf(catalog.first().catalogNumber) }
     val selected = catalog.firstOrNull { it.catalogNumber == selectedId } ?: catalog.first()
+    val hasFrequency = selected.hasFrequencies
     var picker by remember { mutableStateOf(false) }
+    var pickerQuery by remember { mutableStateOf("") }
     var tleUpdated by remember { mutableStateOf(SatelliteCatalog.lastUpdated()) }
     var refreshing by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
     var tracking by rememberSaveable { mutableStateOf(false) }
     var live by remember { mutableStateOf<SatLive?>(null) }
     val txActive by VoiceTx.active.collectAsState()
@@ -79,6 +85,7 @@ fun SatelliteScreen(vm: MainViewModel) {
     val supportsUvNow by rememberUpdatedState(supportsUv)
     val liveNow by rememberUpdatedState(live)
     val fullDuplexNow by rememberUpdatedState(fullDuplex)
+    val hasFrequencyNow by rememberUpdatedState(hasFrequency)
     val locator = remember(settings.locator) { Locator.toLatLon(settings.locator) }
     val lat = locator?.first
     val lon = locator?.second
@@ -87,12 +94,25 @@ fun SatelliteScreen(vm: MainViewModel) {
 
     val tle = remember(selected.line1, selected.line2) { runCatching { TLE(arrayOf(selected.name, selected.line1, selected.line2)) }.getOrNull() }
     val predictor = remember(tle, lat, lon) { if (!hasLoc || tle == null) null else runCatching { PassPredictor(tle, GroundStationPosition(lat, lon, 0.0)) }.getOrNull() }
+    val canTrack = hasFrequency && predictor != null
+    val predictorProblem = when {
+        !hasLoc -> "请在设置中填写有效 Maidenhead 网格"
+        tle == null -> "该卫星星历数据无法解析"
+        predictor == null -> "轨道计算初始化失败"
+        else -> null
+    }
+    val trackProblem = when {
+        !hasFrequency -> "该卫星暂无频率资料"
+        predictor == null -> predictorProblem ?: "无法计算轨道"
+        else -> null
+    }
 
     fun satelliteMode(): Int = if (selectedNow.linearTransponder) 0x01 else 0x05
 
     fun prepareSatelliteTx(): Boolean {
-        if (!trackingNow || !supportsUvNow) return false
+        if (!trackingNow || !supportsUvNow || !hasFrequencyNow) return false
         val l = liveNow ?: return false
+        if (l.up <= 0L) return false
         repeat(2) {
             if (Ic705.setFrequencyForSatelliteAndAwait(fullDuplexNow, transmit = true, hz = l.up, mode = satelliteMode())) {
                 if (selectedNow.uplinkToneTenths > 0) {
@@ -107,6 +127,7 @@ fun SatelliteScreen(vm: MainViewModel) {
     }
 
     fun restoreSatelliteRx() {
+        if (!hasFrequencyNow) return
         val l = liveNow ?: return
         Ic705.setFrequencyForSatelliteAndAwait(fullDuplexNow, transmit = false, hz = l.down, mode = satelliteMode())
         if (selectedNow.uplinkToneTenths > 0) Ic705.setToneMode(0)
@@ -130,12 +151,14 @@ fun SatelliteScreen(vm: MainViewModel) {
             val now = Date()
             live = withContext(Dispatchers.IO) { runCatching {
                 val p = predictor.getPositions(now, 1, 0, 1).first()
+                val down = if (selected.downlinkHz > 0L) predictor.getDownlinkFreq(selected.downlinkHz, now) else 0L
+                val up = if (selected.uplinkHz > 0L) predictor.getUplinkFreq(selected.uplinkHz, now) else 0L
                 SatLive(Math.toDegrees(p.azimuth), Math.toDegrees(p.elevation), p.range, p.rangeRate,
-                    predictor.getDownlinkFreq(selected.downlinkHz, now), predictor.getUplinkFreq(selected.uplinkHz, now),
+                    down, up,
                     Math.toDegrees(p.latitude), Math.toDegrees(p.longitude))
             }.getOrNull() }
             val l = live
-            if (trackingNow && supportsUvNow && l != null && rigNow.link == RigState.Link.CONNECTED) {
+            if (trackingNow && supportsUvNow && hasFrequencyNow && l != null && l.down > 0L && l.up > 0L && rigNow.link == RigState.Link.CONNECTED) {
                 val mode = satelliteMode()
                 if (txActiveNow) {
                     Ic705.setFrequencyForSatellite(fullDuplexNow, transmit = true, hz = l.up, mode = mode)
@@ -147,8 +170,11 @@ fun SatelliteScreen(vm: MainViewModel) {
         }
     }
 
-    LaunchedEffect(tracking, predictor, model.hasSatelliteMode) {
-        if (model.hasSatelliteMode) Ic705.setSatelliteMode(tracking && predictor != null)
+    LaunchedEffect(selected.catalogNumber) {
+        if (!hasFrequency) tracking = false
+    }
+    LaunchedEffect(tracking, predictor, model.hasSatelliteMode, hasFrequency) {
+        if (model.hasSatelliteMode) Ic705.setSatelliteMode(tracking && predictor != null && hasFrequency)
     }
     DisposableEffect(supportsUv) {
         if (supportsUv) SatellitePttGuard.install(::prepareSatelliteTx, ::restoreSatelliteRx)
@@ -160,11 +186,12 @@ fun SatelliteScreen(vm: MainViewModel) {
 
     fun updateTle() {
         if (refreshing) return
-        refreshing = true; error = ""
+        refreshing = true; error = ""; note = ""
         scope.launch {
-            runCatching { SatelliteCatalog.refresh() }.onSuccess {
+            runCatching { SatelliteCatalog.refresh() }.onSuccess { count ->
                 catalog = SatelliteCatalog.load(); tleUpdated = SatelliteCatalog.lastUpdated()
                 if (catalog.none { s -> s.catalogNumber == selectedId }) selectedId = catalog.first().catalogNumber
+                note = "星历更新成功：共 $count 颗卫星"
             }.onFailure { error = "星历更新失败：${it.message ?: "网络不可用"}" }
             refreshing = false
         }
@@ -177,11 +204,12 @@ fun SatelliteScreen(vm: MainViewModel) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             uk.hamdigital.ui.Text(selected.name, color = Pal.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            uk.hamdigital.ui.Text("U/V 业余卫星 · SGP4/SDP4 · 只调谐，不自动发射", color = Pal.Muted, fontSize = 10.sp)
+                            uk.hamdigital.ui.Text(if (hasFrequency) "U/V 业余卫星 · SGP4/SDP4 · 只调谐，不自动发射" else "仅星历 · SGP4/SDP4 · 未收录收发频率", color = if (hasFrequency) Pal.Muted else Pal.Amber, fontSize = 10.sp)
                         }
-                        TextButton({ picker = true }) { uk.hamdigital.ui.Text("选择", color = Pal.Cyan) }
+                        TextButton({ pickerQuery = ""; picker = true }) { uk.hamdigital.ui.Text("选择", color = Pal.Cyan) }
                     }
-                    uk.hamdigital.ui.Text(if (tleUpdated > 0L) "星历 ${SAT_T.format(Instant.ofEpochMilli(tleUpdated))} UTC" else "内置星历，建议联网更新", color = Pal.Muted, fontSize = 10.sp)
+                    uk.hamdigital.ui.Text("${catalog.size} 颗卫星 · " + if (tleUpdated > 0L) "星历 ${SAT_T.format(Instant.ofEpochMilli(tleUpdated))} UTC" else "内置星历，建议联网更新", color = Pal.Muted, fontSize = 10.sp)
+                    if (note.isNotBlank()) uk.hamdigital.ui.Text(note, color = Pal.Green, fontSize = 10.sp)
                 }
             }
             if (!supportsUv) {
@@ -206,9 +234,10 @@ fun SatelliteScreen(vm: MainViewModel) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             uk.hamdigital.ui.Text("下一次过境", color = Pal.Text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            SmallChip(if (tracking) "跟踪中" else "未跟踪", tracking) { tracking = !tracking }
+                            SmallChip(when { trackProblem != null -> "不可跟踪"; tracking -> "跟踪中"; else -> "未跟踪" }, tracking) { if (canTrack) tracking = !tracking }
                         }
-                        if (passes.isEmpty()) uk.hamdigital.ui.Text("正在计算过境…", color = Pal.Muted, fontSize = 11.sp)
+                        if (predictorProblem != null) uk.hamdigital.ui.Text("无法计算过境：$predictorProblem", color = Pal.Amber, fontSize = 11.sp)
+                        else if (passes.isEmpty()) uk.hamdigital.ui.Text("正在计算过境…", color = Pal.Muted, fontSize = 11.sp)
                         else passes.take(4).forEachIndexed { index, p ->
                             val now = System.currentTimeMillis()
                             val state = when {
@@ -228,16 +257,20 @@ fun SatelliteScreen(vm: MainViewModel) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             uk.hamdigital.ui.Text("多普勒与过境", color = Pal.Text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            SmallChip(if (tracking) "停止跟踪" else "开始跟踪", tracking) { tracking = !tracking }
+                            SmallChip(when { trackProblem != null -> "不可跟踪"; tracking -> "停止跟踪"; else -> "开始跟踪" }, tracking) { if (canTrack) tracking = !tracking }
                         }
-                        if (live == null) uk.hamdigital.ui.Text("等待轨道和位置计算…", color = Pal.Muted, fontSize = 11.sp)
+                        if (live == null) uk.hamdigital.ui.Text(if (predictorProblem != null) "无法计算位置：$predictorProblem" else "等待轨道和位置计算…", color = if (predictorProblem != null) Pal.Amber else Pal.Muted, fontSize = 11.sp)
                         else {
                             val l = live!!
-                            uk.hamdigital.ui.Text("下行 ${formatHz(selected.downlinkHz)} → ${formatHz(l.down)}  ${signedHz(l.down - selected.downlinkHz)}", color = Pal.Green, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                            uk.hamdigital.ui.Text("上行 ${formatHz(selected.uplinkHz)} → ${formatHz(l.up)}  ${signedHz(l.up - selected.uplinkHz)}", color = Pal.Cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                            if (hasFrequency) {
+                                uk.hamdigital.ui.Text("下行 ${formatHz(selected.downlinkHz)} → ${formatHz(l.down)}  ${signedHz(l.down - selected.downlinkHz)}", color = Pal.Green, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                uk.hamdigital.ui.Text("上行 ${formatHz(selected.uplinkHz)} → ${formatHz(l.up)}  ${signedHz(l.up - selected.uplinkHz)}", color = Pal.Cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                            } else {
+                                uk.hamdigital.ui.Text("该卫星暂无收发频率资料，仅提供星历、过境与位置；自动多普勒和卫星预置调谐已禁用。", color = Pal.Amber, fontSize = 10.sp, lineHeight = 14.sp)
+                            }
                             uk.hamdigital.ui.Text("方位 %.1f° · 仰角 %.1f° · 距离 %.0f km · 径向速度 %.2f km/s".format(l.az, l.el, l.range, l.rate), color = Pal.Muted, fontSize = 10.sp)
                         }
-                        TextButton({ tracking = !tracking }) { uk.hamdigital.ui.Text(if (tracking) "停止自动多普勒" else "应用并持续跟踪", color = if (tracking) Pal.Amber else Pal.Green) }
+                        TextButton({ if (canTrack) tracking = !tracking }, enabled = canTrack) { uk.hamdigital.ui.Text(when { trackProblem != null -> "$trackProblem，无法自动多普勒"; tracking -> "停止自动多普勒"; else -> "应用并持续跟踪" }, color = if (!canTrack) Pal.Dim else if (tracking) Pal.Amber else Pal.Green) }
                     }
                 }
                 ArchCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp)) {
@@ -246,7 +279,7 @@ fun SatelliteScreen(vm: MainViewModel) {
                         GroundTrackView(live?.lat, live?.lon)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton({ showMap = true }, enabled = hasLoc) { uk.hamdigital.ui.Text("打开卫星世界地图", color = Pal.Cyan) }
-                            TextButton({ tracking = !tracking }) { uk.hamdigital.ui.Text(if (tracking) "暂停跟踪" else "开始跟踪", color = if (tracking) Pal.Amber else Pal.Green) }
+                            TextButton({ if (canTrack) tracking = !tracking }, enabled = canTrack) { uk.hamdigital.ui.Text(when { trackProblem != null -> trackProblem; tracking -> "暂停跟踪"; else -> "开始跟踪" }, color = if (!canTrack) Pal.Dim else if (tracking) Pal.Amber else Pal.Green) }
                         }
                     }
                 }
@@ -283,13 +316,29 @@ fun SatelliteScreen(vm: MainViewModel) {
             note = "白点为你的位置；蓝点为卫星星下点。",
         )
     }
-    if (picker) AlertDialog(onDismissRequest = { picker = false }, title = { uk.hamdigital.ui.Text("选择业余卫星") }, text = {
-        Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            catalog.forEach { sat -> ArchPressable({ selectedId = sat.catalogNumber; picker = false }, Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.CenterStart) {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (sat.catalogNumber == selectedId) Pal.IcomBlue.copy(alpha = 0.3f) else Pal.Surface2).border(1.dp, if (sat.catalogNumber == selectedId) Pal.IcomBlueBright else Pal.Border, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 7.dp)) { uk.hamdigital.ui.Text(sat.name, color = Pal.Text, fontSize = 13.sp, modifier = Modifier.weight(1f)); uk.hamdigital.ui.Text(if (sat.linearTransponder) "线性" else "FM", color = if (sat.linearTransponder) Pal.Cyan else Pal.Green, fontSize = 10.sp) }
-            } }
+    if (picker) {
+        val shown = catalog.filter {
+            pickerQuery.isBlank() || it.name.contains(pickerQuery.trim(), ignoreCase = true) || it.catalogNumber.contains(pickerQuery.trim(), true)
         }
-    }, confirmButton = { TextButton({ picker = false }) { uk.hamdigital.ui.Text("关闭") } })
+        AlertDialog(onDismissRequest = { picker = false }, title = { uk.hamdigital.ui.Text("选择业余卫星") }, text = {
+            Column(Modifier.widthIn(min = 440.dp, max = 580.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                uk.hamdigital.ui.Text("共 ${catalog.size} 颗 · 有频率资料 ${catalog.count { it.hasFrequencies }} 颗 · 仅星历 ${catalog.count { !it.hasFrequencies }} 颗", color = Pal.Muted, fontSize = 11.sp)
+                CompactField(pickerQuery, { pickerQuery = it.take(32) }, "搜索卫星名称或 NORAD 编号", Modifier.fillMaxWidth())
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(shown, key = { it.catalogNumber }) { sat ->
+                        val badge = when { !sat.hasFrequencies -> "仅星历" to Pal.Amber; sat.linearTransponder -> "线性" to Pal.Cyan; else -> "FM" to Pal.Green }
+                        ArchPressable({ selectedId = sat.catalogNumber; picker = false }, Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.CenterStart) {
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (sat.catalogNumber == selectedId) Pal.IcomBlue.copy(alpha = 0.3f) else Pal.Surface2).border(1.dp, if (sat.catalogNumber == selectedId) Pal.IcomBlueBright else Pal.Border, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                uk.hamdigital.ui.Text(sat.name, color = Pal.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                uk.hamdigital.ui.Text(badge.first, color = badge.second, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                    if (shown.isEmpty()) item { uk.hamdigital.ui.Text("没有匹配的卫星", color = Pal.Dim, fontSize = 12.sp, modifier = Modifier.padding(12.dp)) }
+                }
+            }
+        }, confirmButton = { TextButton({ picker = false }) { uk.hamdigital.ui.Text("关闭") } })
+    }
 }
 
 @Composable
