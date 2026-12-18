@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package uk.hamdigital.ui
 
-import java.awt.datatransfer.DataFlavor
-import java.awt.datatransfer.UnsupportedFlavorException
 import java.io.File
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -48,16 +44,32 @@ class AudioClipFileCopyTest {
     }
 
     @Test
-    fun transferableAdvertisesOnlyJavaFileListFlavor() {
+    fun nativeClipboardPublishesRecordingAsFinderFileUrl() {
         val recording = File(dir, "clip.wav").apply { writeBytes(byteArrayOf(7)) }
-        val transferable = FileListTransferable(listOf(recording))
-
-        assertTrue(transferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor))
-        assertFalse(transferable.isDataFlavorSupported(DataFlavor.stringFlavor))
-        assertEquals(listOf(recording), transferable.getTransferData(DataFlavor.javaFileListFlavor))
-        assertThrows(UnsupportedFlavorException::class.java) {
-            transferable.getTransferData(DataFlavor.stringFlavor)
+        var command: List<String>? = null
+        val clipboard = OsascriptFileClipboard {
+            command = it
+            ClipboardCommandResult(exitCode = 0)
         }
+
+        val result = copyAudioFileToClipboard(recording, clipboard)
+
+        assertTrue(result.isSuccess)
+        val args = checkNotNull(command)
+        assertEquals("/usr/bin/osascript", args.first())
+        assertTrue(args.contains("set the clipboard to (POSIX file (item 1 of argv))"))
+        assertEquals(recording.absolutePath, args.last())
+    }
+
+    @Test
+    fun nativeClipboardFailureIsReportedToCaller() {
+        val recording = File(dir, "clip.wav").apply { writeBytes(byteArrayOf(7)) }
+        val clipboard = OsascriptFileClipboard { ClipboardCommandResult(exitCode = 1, stderr = "not permitted") }
+
+        val result = copyAudioFileToClipboard(recording, clipboard)
+
+        assertTrue(result.isFailure)
+        assertEquals("not permitted", result.exceptionOrNull()?.message)
     }
 
     private class RecordingClipboard : FileClipboard {
