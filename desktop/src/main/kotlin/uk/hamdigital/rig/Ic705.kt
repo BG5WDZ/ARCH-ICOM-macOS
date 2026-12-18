@@ -96,6 +96,14 @@ data class RigState(
     val modeText get() = if (mode.isEmpty()) "" else mode + if (data) "-D" else "" // "USB-D"
 }
 
+/** Satellite downlink/uplink tuning uses VFO A; full-duplex radios also require the right receiver. */
+internal fun satelliteNeedsFullTuning(state: RigState, fullDuplex: Boolean, transmit: Boolean): Boolean {
+    if (state.vfoSwitching || state.selectedVfo != 0) return true
+    if (!fullDuplex) return false
+    val receiver = if (transmit) 1 else 0
+    return state.mainSub != receiver
+}
+
 object Ic705 {
     const val VENDOR_ICOM = 0x0C26                    // Icom's USB vendor id
     const val PRODUCT_IC705 = 0x0036                  // the IC-705

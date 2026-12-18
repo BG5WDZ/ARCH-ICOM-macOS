@@ -15,6 +15,7 @@ import uk.hamdigital.core.SatelliteInfo
 import uk.hamdigital.rig.Ic705
 import uk.hamdigital.rig.RigState
 import uk.hamdigital.rig.SatellitePttGuard
+import uk.hamdigital.rig.satelliteNeedsFullTuning
 import uk.me.g4dpz.satellite.GroundStationPosition
 import uk.me.g4dpz.satellite.PassPredictor
 import uk.me.g4dpz.satellite.TLE
@@ -50,6 +51,9 @@ internal object SatelliteTracker {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     private var guardInstalled = false
+    private val tuneController = SatelliteTuneController(minimumStepHz = 10L) { fullDuplex, transmit ->
+        satelliteNeedsFullTuning(Ic705.state.value, fullDuplex, transmit)
+    }
 
     @Synchronized fun setViewerActive(active: Boolean) {
         viewerActive = active
@@ -70,7 +74,10 @@ internal object SatelliteTracker {
         this.fullDuplex = fullDuplex
         this.supportsUv = supportsUv
         if (satellite != null && selectedId.value != satellite.catalogNumber) selectedId.value = satellite.catalogNumber
-        if (changed) live.value = null
+        if (changed) {
+            live.value = null
+            tuneController.reset()
+        }
         if (satellite == null || lat == null || lon == null || !supportsUv || !satellite.hasFrequencies) {
             if (tracking.value) setTracking(false)
             else { live.value = null; stopJob() }
@@ -89,11 +96,13 @@ internal object SatelliteTracker {
             val sat = selected
             if (sat == null || !sat.hasFrequencies || lat == null || lon == null || !supportsUv) return
             tracking.value = true
+            tuneController.reset()
             installGuard()
             if (Ic705.model.value.hasSatelliteMode) Ic705.setSatelliteMode(true)
             restartJob()
         } else {
             tracking.value = false
+            tuneController.reset()
             clearGuard()
             if (Ic705.model.value.hasSatelliteMode) Ic705.setSatelliteMode(false)
             if (viewerActive) updateLoop() else {
@@ -113,6 +122,7 @@ internal object SatelliteTracker {
         lon = null
         fullDuplex = false
         supportsUv = false
+        tuneController.reset()
         live.value = null
         stopJob()
     }
@@ -156,14 +166,32 @@ internal object SatelliteTracker {
             if (!isActive) break
             live.value = computed
             val activeSat = selected
+            val connected = Ic705.state.value.link == RigState.Link.CONNECTED
             if (tracking.value && supportsUv && activeSat?.catalogNumber == sat.catalogNumber && computed != null &&
-                computed.down > 0L && computed.up > 0L && Ic705.state.value.link == RigState.Link.CONNECTED
+                computed.down > 0L && computed.up > 0L
             ) {
-                val mode = if (sat.linearTransponder) 0x01 else 0x05
-                if (VoiceTx.active.value) {
-                    Ic705.setFrequencyForSatellite(fullDuplex, transmit = true, hz = computed.up, mode = mode)
-                } else if (!busyTransmitting()) {
-                    Ic705.setFrequencyForSatellite(fullDuplex, transmit = false, hz = computed.down, mode = mode)
+                if (!connected) {
+                    tuneController.noteDisconnected()
+                } else {
+                    val mode = if (sat.linearTransponder) 0x01 else 0x05
+                    val transmitting = VoiceTx.active.value
+                    if (transmitting || !busyTransmitting()) {
+                        val targetHz = if (transmitting) computed.up else computed.down
+                        when (tuneController.nextAction(true, fullDuplex, transmitting, targetHz)) {
+                            SatelliteTuneAction.SETUP -> {
+                                val applied = withContext(Dispatchers.IO) {
+                                    Ic705.setFrequencyForSatelliteAndAwait(fullDuplex, transmitting, targetHz, mode)
+                                }
+                                if (applied) tuneController.markApplied(SatelliteTuneAction.SETUP, targetHz)
+                            }
+                            SatelliteTuneAction.INCREMENTAL -> {
+                                if (Ic705.setFrequency(targetHz)) {
+                                    tuneController.markApplied(SatelliteTuneAction.INCREMENTAL, targetHz)
+                                }
+                            }
+                            SatelliteTuneAction.NONE -> Unit
+                        }
+                    }
                 }
             }
             delay(if (VoiceTx.active.value) 250 else 1000)
