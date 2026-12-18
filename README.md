@@ -160,7 +160,7 @@
   ```
 
   已移植原项目与高级版的测试并新增 `PlatformPersistenceTest`、`DesktopAudioTest`、`NativeDecodersSmokeTest`，
-  共 **127** 个常规测试全部通过（另有 2 个可选联网星历/频率测试默认跳过，可用 `ARCH_ICOM_NETWORK_TEST=1` 启用；覆盖 CI-V 编解码、协议包解析、频谱装配、网关音频装配、网络路由/保活判定、
+  共 **130** 个常规测试全部通过（另有 2 个可选联网星历/频率测试默认跳过，可用 `ARCH_ICOM_NETWORK_TEST=1` 启用；覆盖 CI-V 编解码、协议包解析、频谱装配、网关音频装配、网络路由/保活判定、
   日志、设置/档案/加密存储持久化、DXCC 中文化、APRS、卫星预测、音频聊天以及两套 arm64 原生解码库的实际加载与编解码冒烟测试等）。
 
 ## 频谱样式（macOS 版新增）
@@ -180,7 +180,7 @@
   保留最多 300 条 / 300 MB。
 - 界面：控制台顶部「语音」按钮（有未听录音时带红点）→ 微信聊天式「语音记录」页：
   日期分隔、左侧头像 + 元数据（频率 · 模式 · 时间）+ 时长自适应宽度的语音气泡、播放/暂停与进度条、未听红点。
-  **左键点击播放/停止，右键点击删除**（带确认框）；顶部可开关「自动录制电台语音」。
+  **左键点击播放/停止；右键点击打开菜单，可“复制文件”（将 WAV 文件复制到 macOS 系统剪贴板，可在访达中粘贴）或“删除文件”**（删除带确认框）；顶部可开关「自动录制电台语音」。
 - 播放用 JavaSound（16 kHz WAV 自动转换到输出设备采样率），与 Android 端 `AudioChatCore.kt` 共用同一套分段/WAV/索引逻辑。
 - 开发预览（合成录音，使用独立数据目录，不污染真实数据）：
 
@@ -199,7 +199,7 @@
 
 **已验证**
 
-- `./gradlew :desktop:test`：127 个常规测试全部通过（可选联网星历/频率测试默认跳过）。
+- `./gradlew :desktop:test`：130 个常规测试全部通过（可选联网星历/频率测试默认跳过）。
 - `ARCH_ICOM_NETWORK_TEST=1 ./gradlew :desktop:test --tests "uk.hamdigital.core.SatelliteCatalogTest"`：实测直连 CelesTrak 更新星历成功。
 - 联网星历/频率测试同时验证星历返回完整列表，以及未内置频率的 AO-73 可通过 SatNOGS DB 自动补充收发频率。
 - `NativeDecodersSmokeTest` 在 macOS arm64 上实际加载 `libhamdigital.dylib` 与 `libhamrade.dylib`，完成 FT8 编码→解码往返、WSPR/JS8/JTTY/RTTY/APRS 合成、codec2 FreeDV、FreeDATA、RADE 与 WEFAX 调用。

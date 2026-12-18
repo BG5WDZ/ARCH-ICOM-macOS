@@ -2,7 +2,8 @@
 // ARCH-ICOM macOS port (modified from ARCH-ICOM by BG2GA, 2026-12); see LICENSE and NOTICE.md.
 // Voice recordings page (macOS): a WeChat-style chat list of automatically recorded radio audio segments.
 // Incoming audio is split and saved by AudioChat (core/AudioChat.kt); this page shows one voice-message bubble per
-// segment (date separators, duration, frequency/mode, unplayed red dot). Left click plays/stops; right click deletes.
+// segment (date separators, duration, frequency/mode, unplayed red dot). Left click plays/stops; right click opens
+// a menu to copy the WAV file to the system clipboard or delete it.
 package uk.hamdigital.ui
 
 import androidx.compose.foundation.background
@@ -20,6 +21,8 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -90,6 +93,8 @@ fun AudioChatScreen(vm: MainViewModel) {
     val positionMs by AudioChatPlayer.positionMs.collectAsState()
     val playerError by AudioChatPlayer.error.collectAsState()
     var pendingDelete by remember { mutableStateOf<AudioClip?>(null) }
+    var actionNote by remember { mutableStateOf("") }
+    var actionFailed by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val rows = remember(clips) { buildChatRows(clips) }
     val totalMb = AudioChat.totalBytes() / 1024f / 1024f
@@ -130,12 +135,15 @@ fun AudioChatScreen(vm: MainViewModel) {
                                 playingId != null -> ChatStatChip("正在播放", Pal.Cyan)
                             }
                             Spacer(Modifier.weight(1f))
-                            uk.hamdigital.ui.Text("左键播放 / 停止 · 右键删除", color = Pal.Dim, fontSize = 10.sp, maxLines = 1)
+                            uk.hamdigital.ui.Text("左键播放 / 停止 · 右键复制或删除", color = Pal.Dim, fontSize = 10.sp, maxLines = 1)
                         }
                     }
                 }
                 if (playerError.isNotBlank()) {
                     uk.hamdigital.ui.Text(playerError, color = Pal.Red, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
+                }
+                if (actionNote.isNotBlank()) {
+                    uk.hamdigital.ui.Text(actionNote, color = if (actionFailed) Pal.Red else Pal.Green, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     if (rows.isEmpty()) {
@@ -182,6 +190,18 @@ fun AudioChatScreen(vm: MainViewModel) {
                                             AudioChat.setPlayed(row.clip.id)
                                             AudioChatPlayer.toggle(row.clip, AudioChat.fileFor(row.clip))
                                         },
+                                        onCopy = {
+                                            copyAudioFileToClipboard(AudioChat.fileFor(row.clip)).fold(
+                                                onSuccess = {
+                                                    actionFailed = false
+                                                    actionNote = "已复制文件到剪贴板：${it.name}"
+                                                },
+                                                onFailure = {
+                                                    actionFailed = true
+                                                    actionNote = "复制文件失败：${it.message ?: "系统剪贴板不可用"}"
+                                                },
+                                            )
+                                        },
                                         onDelete = { pendingDelete = row.clip },
                                     )
                                 }
@@ -200,7 +220,7 @@ fun AudioChatScreen(vm: MainViewModel) {
             text = {
                 uk.hamdigital.ui.Text(
                     "${fmtFreq(clip.freqHz)} · ${clip.mode.ifBlank { "—" }} · ${fmtSeconds(clip.durationMs)} 秒\n" +
-                        "${fmtDay(clip.startedAt)} ${fmtTime(clip.startedAt)}\n删除后不可恢复。"
+                        "${fmtDay(clip.startedAt)} ${fmtTime(clip.startedAt)}\n删除后 WAV 文件和这条记录都不可恢复。"
                 )
             },
             confirmButton = {
@@ -228,17 +248,19 @@ private fun ChatStatChip(text: String, color: Color) {
 }
 
 @Composable
-private fun AudioBubble(clip: AudioClip, playing: Boolean, positionMs: Long, onPlay: () -> Unit, onDelete: () -> Unit) {
+private fun AudioBubble(clip: AudioClip, playing: Boolean, positionMs: Long, onPlay: () -> Unit, onCopy: () -> Unit, onDelete: () -> Unit) {
     val seconds = clip.durationMs.coerceAtLeast(0L) / 1000.0
     // Like WeChat voice messages: longer recordings get a wider bubble.
     val bubbleWidth = 140.dp + 180.dp * (clip.durationMs.coerceIn(0L, 30_000L) / 30_000f)
+    var menuOpen by remember(clip.id) { mutableStateOf(false) }
+    val openMenuNow = rememberUpdatedState { menuOpen = true }
     val rightClick = Modifier.pointerInput(clip.id) {
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent()
                 if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
                     event.changes.forEach { it.consume() }
-                    onDelete()
+                    openMenuNow.value()
                 }
             }
         }
@@ -299,6 +321,16 @@ private fun AudioBubble(clip: AudioClip, playing: Boolean, positionMs: Long, onP
                                 }
                             }
                         }
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { uk.hamdigital.ui.Text("复制文件", color = Pal.Text) },
+                            onClick = { menuOpen = false; onCopy() },
+                        )
+                        DropdownMenuItem(
+                            text = { uk.hamdigital.ui.Text("删除文件", color = Pal.Red) },
+                            onClick = { menuOpen = false; onDelete() },
+                        )
                     }
                 }
                 if (!clip.played) {
