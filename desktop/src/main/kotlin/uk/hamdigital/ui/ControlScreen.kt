@@ -533,7 +533,23 @@ fun ControlScreen(vm: MainViewModel) {
                     }
                 }
 
-                // 5) Band presets + tuning step
+            }
+
+            // ================= Right rail: function controls + channels =================
+            Column(
+                Modifier.width(360.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                ArchCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+                    Column {
+                        CardHeading("功能控制")
+                        QuickFunctionRow(rig, controlsEnabled, model)
+                        Spacer(Modifier.height(6.dp))
+                        AdvancedFunctionRow(rig, controlsEnabled, model, onTone = { toneDialog = true }, onDuplex = { duplexDialog = true }, onAtu = { atuDialog = true })
+                    }
+                }
+
+                // Band presets + tuning step live in the right rail so the main column stays within one viewport.
                 ArchCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
                     Column {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -549,22 +565,7 @@ fun ControlScreen(vm: MainViewModel) {
                         }
                         ChoiceGrid(bandPresets.map { preset ->
                             ControlChoice(preset.label, BandPlan.labelFor(rig.freqHz) == preset.label) { chooseBand(preset) }
-                        }, columns = 8, enabled = controlsEnabled)
-                    }
-                }
-            }
-
-            // ================= Right rail: function controls + channels =================
-            Column(
-                Modifier.width(360.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                ArchCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
-                    Column {
-                        CardHeading("功能控制")
-                        QuickFunctionRow(rig, controlsEnabled, model)
-                        Spacer(Modifier.height(6.dp))
-                        AdvancedFunctionRow(rig, controlsEnabled, model, onTone = { toneDialog = true }, onDuplex = { duplexDialog = true }, onAtu = { atuDialog = true })
+                        }, columns = 4, enabled = controlsEnabled)
                     }
                 }
 
